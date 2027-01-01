@@ -63,7 +63,7 @@ function safeEqual(left, right) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-export function buildPaymentForm({ merchantOrderNo, amt, itemDesc, email, notifyUrl, returnUrl, clientBackUrl }) {
+export function buildPaymentForm({ merchantOrderNo, amt, itemDesc, email, notifyUrl, returnUrl, clientBackUrl, logistics = false }) {
   const env = readEnv();
   if (!env) throw new Error("NEWEBPAY_NOT_CONFIGURED");
   const { merchantId, hashKey, hashIv, sandbox } = env;
@@ -82,6 +82,10 @@ export function buildPaymentForm({ merchantOrderNo, amt, itemDesc, email, notify
     ClientBackURL: clientBackUrl,
     CREDIT: 1,
   };
+  if (logistics) {
+    fields.CVSCOM = 1; // 店到店取貨不付款，商品已由線上信用卡付款
+    fields.LgsType = "C2C";
+  }
   const tradeInfo = encryptTradeInfo(fields, hashKey, hashIv);
   const tradeSha = computeTradeSha(tradeInfo, hashKey, hashIv);
   const gateway = sandbox ? GATEWAYS.sandbox : GATEWAYS.production;

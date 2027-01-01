@@ -16,6 +16,7 @@ export default function CartDrawer() {
   });
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [shippingMethod, setShippingMethod] = useState("home_delivery");
 
   if (!cart.open) return null;
 
@@ -27,8 +28,8 @@ export default function CartDrawer() {
       return setMsg({ t: "err", m: "請填寫姓名和 Email。" });
 
     if (!/^09\d{8}$/.test(f.phone.trim())) return setMsg({ t: "err", m: "手機請填 09 開頭的 10 碼數字。" });
-    if (!f.county) return setMsg({ t: "err", m: "請選縣市。" });
-    if (f.address.trim().length < 6) return setMsg({ t: "err", m: "請填寫完整地址。" });
+    if (shippingMethod === "home_delivery" && !f.county) return setMsg({ t: "err", m: "請選縣市。" });
+    if (shippingMethod === "home_delivery" && f.address.trim().length < 6) return setMsg({ t: "err", m: "請填寫完整地址。" });
 
     setBusy(true);
     setMsg(null);
@@ -36,6 +37,7 @@ export default function CartDrawer() {
       const res = await createOrder({
         items: cart.items.map((item) => item.id),
         amount: cart.total,
+        shippingMethod,
         buyer: {
           name: f.name.trim(),
           email: f.email.trim(),
@@ -97,6 +99,15 @@ export default function CartDrawer() {
               </div>
             </div>
 
+            <div className="flabel">配送方式</div>
+            <select className="field" value={shippingMethod} onChange={(event) => setShippingMethod(event.target.value)}>
+              <option value="home_delivery">宅配到府</option>
+              <option value="newebpay_c2c">藍新超商店到店（四大超商）</option>
+            </select>
+            {shippingMethod === "newebpay_c2c" && (
+              <p className="msg">付款時會在藍新頁面選擇 7-ELEVEN、全家、萊爾富或 OK mart 門市，並以信用卡完成付款。</p>
+            )}
+
             <div className="flabel">收件人姓名</div>
             <input className="field" value={f.name} onChange={set("name")} placeholder="王小明" />
 
@@ -108,19 +119,23 @@ export default function CartDrawer() {
             <input className="field" inputMode="numeric" value={f.phone} onChange={set("phone")}
               placeholder="0912345678" />
 
-            <div className="flabel">縣市</div>
-            <select className="field" value={f.county} onChange={set("county")}>
-              <option value="">請選擇</option>
-              {COUNTIES.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
+            {shippingMethod === "home_delivery" && (
+              <>
+                <div className="flabel">縣市</div>
+                <select className="field" value={f.county} onChange={set("county")}>
+                  <option value="">請選擇</option>
+                  {COUNTIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
 
-            <div className="flabel">地址</div>
-            <input className="field" value={f.address} onChange={set("address")}
-              placeholder="區、路、段、號、樓" />
+                <div className="flabel">地址</div>
+                <input className="field" value={f.address} onChange={set("address")}
+                  placeholder="區、路、段、號、樓" />
 
-            <div className="flabel">配送備註（選填）</div>
-            <textarea className="field" value={f.note} onChange={set("note")}
-              placeholder="例如：放管理室、平日白天沒人" />
+                <div className="flabel">配送備註（選填）</div>
+                <textarea className="field" value={f.note} onChange={set("note")}
+                  placeholder="例如：放管理室、平日白天沒人" />
+              </>
+            )}
 
             <div className="flabel">統一編號（要報帳再填）</div>
             <input className="field" inputMode="numeric" value={f.taxId} onChange={set("taxId")}

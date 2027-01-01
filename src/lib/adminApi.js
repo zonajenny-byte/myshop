@@ -58,6 +58,14 @@ export function adminShipOrder(orderNo, trackingNumber) {
   });
 }
 
+export function adminCreateNewebpayShipment(orderNo) {
+  return orderRequest(`/${encodeURIComponent(orderNo)}/newebpay-shipment`, { method: "POST", body: "{}" });
+}
+
+export function adminGetNewebpayShipmentNumber(orderNo) {
+  return orderRequest(`/${encodeURIComponent(orderNo)}/newebpay-shipment-number`, { method: "POST", body: "{}" });
+}
+
 export function isAdminSignedIn() {
   const t = adminToken.get();
   if (!t) return false;

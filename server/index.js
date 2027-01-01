@@ -27,6 +27,7 @@ import * as socialLinks from "./socialLinks.js";
 import { UPLOADS_DIR } from "./lib/dataDir.js";
 import * as ecpay from "./lib/ecpay.js";
 import * as newebpay from "./lib/newebpay.js";
+import * as newebpayLogistics from "./lib/newebpayLogistics.js";
 import * as line from "./lib/line.js";
 import * as email from "./lib/email.js";
 
@@ -95,6 +96,48 @@ function recordPaidOrder(order, tradeNo) {
   }
   if (stockIssue) console.error("付款成功但庫存需要人工核對", order.orderNo, stockIssue);
   return orders.markPaid(order.orderNo, tradeNo, { stockIssue, stockDeducted });
+}
+
+function saveNewebpayPickup(order, data) {
+  const storeId = String(data.StoreCode || data.StoreID || "").trim();
+  const storeName = String(data.StoreName || "").trim();
+  const storeType = String(data.ShipType || data.StoreType || "").trim();
+  if (!storeId || !storeName || !data.StoreAddr || !storeType) {
+    return orders.updateLogistics(order.orderNo, {
+      logisticsIssue: "付款成功，但藍新回傳的超商門市資料不完整，請在藍新後台核對。",
+    });
+  }
+  return orders.updateLogistics(order.orderNo, {
+    shippingTo: {
+      name: String(data.CVSCOMName || order.buyer.name).slice(0, 20),
+      phone: String(data.CVSCOMPhone || order.shippingTo?.phone || "").slice(0, 10),
+      storeId: storeId.slice(0, 10),
+      storeName: storeName.slice(0, 20),
+      storeType: storeType.slice(0, 20),
+      address: String(data.StoreAddr).slice(0, 100),
+    },
+    logisticsIssue: null,
+  });
+}
+
+async function submitNewebpayShipment(orderNo) {
+  const order = orders.get(orderNo);
+  if (!order || order.status !== "paid" || order.shippingMethod !== "newebpay_c2c") {
+    throw new Error("只有已付款的藍新店到店訂單可以建立寄件單。");
+  }
+  if (order.logisticsTradeNo) return order;
+  orders.updateLogistics(orderNo, { logisticsStatus: "submitting", logisticsIssue: null });
+  try {
+    const result = await newebpayLogistics.createShipment(orders.get(orderNo));
+    return orders.updateLogistics(orderNo, {
+      logisticsStatus: "created",
+      logisticsTradeNo: result.TradeNo || null,
+      logisticsIssue: null,
+    });
+  } catch (error) {
+    orders.updateLogistics(orderNo, { logisticsStatus: "failed", logisticsIssue: error.message });
+    throw error;
+  }
 }
 
 /* ---------- 公開：給商店頁面讀 ---------- */
@@ -244,6 +287,36 @@ app.patch("/api/admin/orders/:orderNo/shipping", requireAdmin, (req, res) => {
   res.set("Cache-Control", "no-store").json(updated);
 });
 
+app.post("/api/admin/orders/:orderNo/newebpay-shipment", requireAdmin, async (req, res) => {
+  try {
+    const order = await submitNewebpayShipment(req.params.orderNo);
+    const { receiptToken, ...safeOrder } = order;
+    res.set("Cache-Control", "no-store").json(safeOrder);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+app.post("/api/admin/orders/:orderNo/newebpay-shipment-number", requireAdmin, async (req, res) => {
+  const order = orders.get(req.params.orderNo);
+  if (!order || order.status !== "paid" || order.shippingMethod !== "newebpay_c2c" || order.logisticsStatus !== "created") {
+    return res.status(409).json({ message: "請先建立藍新店到店寄件單。" });
+  }
+  try {
+    const shipment = await newebpayLogistics.getShipmentNumber(order.orderNo);
+    const updated = orders.updateLogistics(order.orderNo, {
+      lgsNo: shipment.LgsNo || null,
+      storePrintNo: shipment.StorePrintNo || null,
+      logisticsStatus: "ready_to_ship",
+      logisticsIssue: null,
+    });
+    const { receiptToken, ...safeOrder } = updated;
+    res.set("Cache-Control", "no-store").json(safeOrder);
+  } catch (error) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
 app.post("/api/checkout", (req, res) => {
   const checkout = prepareCheckout(req.body || {});
   if (checkout.message) return res.status(400).json({ error: "invalid", message: checkout.message });
@@ -253,6 +326,12 @@ app.post("/api/checkout", (req, res) => {
     return res.status(503).json({
       error: "payment_not_configured",
       message: "金流尚未設定完成，請稍後再試。",
+    });
+  }
+  if (checkout.shippingMethod === "newebpay_c2c" && provider !== "newebpay") {
+    return res.status(503).json({
+      error: "newebpay_logistics_requires_newebpay",
+      message: "藍新店到店需要使用藍新金流付款，請稍後再試。",
     });
   }
 
@@ -272,6 +351,7 @@ app.post("/api/checkout", (req, res) => {
         notifyUrl: `${BACKEND_URL}/api/newebpay/notify`,
         returnUrl: newebpayReturnUrl.href,
         clientBackUrl: `${FRONTEND_URL}/checkout/result?order=${encodeURIComponent(order.orderNo)}&receipt=${encodeURIComponent(order.receiptToken)}`,
+        logistics: order.shippingMethod === "newebpay_c2c",
       })
       : ecpay.buildPaymentForm({
         merchantOrderNo: order.orderNo,
@@ -430,6 +510,8 @@ app.post("/api/newebpay/notify", (req, res) => {
   }
   if (!order.itemDetails) return res.sendStatus(400);
 
+  if (order.shippingMethod === "newebpay_c2c") saveNewebpayPickup(order, data);
+
   const emailAddress = order.buyer.email;
   const digitalIds = order.itemDetails.filter((item) => item.kind === "digital").map((item) => item.id);
   const subscriptionIds = order.itemDetails.filter((item) => item.kind === "subscription").map((item) => item.id.slice(0, -4));
@@ -448,6 +530,32 @@ app.post("/api/newebpay/notify", (req, res) => {
 
   res.status(200).send("SUCCESS");
   sendPaidOrderNotices(order);
+  if (order.shippingMethod === "newebpay_c2c") {
+    void submitNewebpayShipment(order.orderNo).catch((error) => {
+      console.error("藍新店到店建立寄件單失敗", order.orderNo, error.message);
+    });
+  }
+});
+
+app.post("/api/newebpay/logistics/notify", (req, res) => {
+  let callback;
+  try {
+    callback = newebpayLogistics.parseNotification(req.body);
+  } catch (error) {
+    console.error("newebpay logistics notify parse error:", error.message);
+    return res.status(200).send("0|FAIL");
+  }
+  if (!callback.valid || req.body?.Status !== "SUCCESS") return res.status(200).send("0|FAIL");
+  const order = orders.get(callback.data.MerchantOrderNo);
+  if (!order || order.shippingMethod !== "newebpay_c2c") return res.status(200).send("0|FAIL");
+  orders.updateLogistics(order.orderNo, {
+    lgsNo: callback.data.LgsNo || order.lgsNo || null,
+    logisticsStatusCode: callback.data.RetId || null,
+    logisticsStatusName: callback.data.RetString || null,
+    logisticsTime: callback.data.EventTime || null,
+    logisticsIssue: null,
+  });
+  res.status(200).send("1|OK");
 });
 
 /** 藍新付款完成後的瀏覽器導回，只交付訂單查詢憑證，不代替背景通知判斷付款。 */
@@ -482,7 +590,13 @@ app.get("/api/checkout/:orderNo/status", (req, res) => {
   const order = orders.get(req.params.orderNo);
   res.set("Cache-Control", "no-store");
   if (!order?.receiptToken || order.receiptToken !== req.get("X-Order-Receipt")) return res.sendStatus(404);
-  res.json({ status: order.status, sandbox: order.sandbox, paymentProvider: order.paymentProvider || "ecpay" });
+  res.json({
+    status: order.status,
+    sandbox: order.sandbox,
+    paymentProvider: order.paymentProvider || "ecpay",
+    shippingMethod: order.shippingMethod || "home_delivery",
+    shippingTo: order.shippingTo || null,
+  });
 });
 
 /**

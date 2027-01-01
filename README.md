@@ -137,6 +137,8 @@ NEWEBPAY_SANDBOX=true
 
 藍新官方文件：[API 文件下載](https://www.newebpay.com/website/Page/content/download_api)（線上交易 MPG 技術串接手冊）。
 
+網站另提供「藍新超商店到店」配送。客人在藍新頁面選擇 7-ELEVEN、全家、萊爾富或 OK mart 門市，以信用卡完成付款；付款成功後後端建立取貨不付款的寄件單，後台可取得超商寄件代碼。啟用前請在藍新會員專區的「商店管理 / 商店資料設定 / 物流設定」啟用 C2C 店到店，並在帳務中心存入物流預付費用；這項配送沿用上述 `NEWEBPAY_MERCHANT_ID`、`NEWEBPAY_HASH_KEY`、`NEWEBPAY_HASH_IV` 與 `NEWEBPAY_SANDBOX`，不需新增 Railway 變數。物流訂單金額上限 NT$20,000。
+
 ### 綠界金流（ECPay；舊訂單通知相容）
 
 只有 `PAYMENT_PROVIDER=ecpay` 時，新訂單才會走綠界。切換到藍新後，保留這些設定供舊訂單回呼驗證。

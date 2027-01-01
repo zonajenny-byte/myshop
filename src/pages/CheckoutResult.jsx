@@ -53,6 +53,9 @@ export default function CheckoutResult() {
         <h1>{headings[status]}</h1>
         {result.sandbox && <p>{result.paymentProvider === "newebpay" ? "藍新測試交易" : "綠界測試交易"}</p>}
         {canCheck && <p>訂單編號 {orderNo}</p>}
+        {result.status === "paid" && result.shippingMethod === "newebpay_c2c" && result.shippingTo?.storeName && (
+          <p>取件門市：{result.shippingTo.storeName} · {result.shippingTo.address}</p>
+        )}
         <p>{messages[status]}</p>
       </div>
       <Link className="btn" to="/shop">回商店</Link>

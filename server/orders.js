@@ -26,11 +26,11 @@ function genOrderNo() {
   return `AP${ts}${rand}`;
 }
 
-export function create({ items, itemDetails, bundle, amount, shipping, buyer, shippingTo, discountCode, sandbox, paymentProvider = "ecpay" }) {
+export function create({ items, itemDetails, bundle, amount, shipping, shippingMethod = "home_delivery", buyer, shippingTo, discountCode, sandbox, paymentProvider = "ecpay" }) {
   const order = {
     orderNo: genOrderNo(),
     receiptToken: crypto.randomBytes(24).toString("base64url"),
-    items, itemDetails, bundle, amount, shipping, sandbox, paymentProvider,
+    items, itemDetails, bundle, amount, shipping, shippingMethod, sandbox, paymentProvider,
     buyer, shippingTo,
     discountCode: discountCode || null, // 有帶折扣碼的話存這裡，付款確認成功才會去標記用掉
     status: "pending", // pending → paid | failed
@@ -65,6 +65,12 @@ export function markFailed(orderNo, reason) {
   if (idx === -1) return null;
   if (orders[idx].status === "paid") return orders[idx];
   return replace(idx, { ...orders[idx], status: "failed", failReason: reason });
+}
+
+export function updateLogistics(orderNo, patch) {
+  const idx = orders.findIndex((o) => o.orderNo === orderNo);
+  if (idx === -1) return null;
+  return replace(idx, { ...orders[idx], ...patch });
 }
 
 function replace(index, updated) {
