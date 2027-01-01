@@ -1,17 +1,8 @@
 import { API_BASE, DEMO } from "./api";
 import { adminToken } from "./adminApi";
+import { DEFAULT_ANNOUNCEMENT as DEFAULT, storefrontAnnouncement } from "../../server/lib/storefrontAnnouncement.js";
 
 const LS_KEY = "ap.demo.announcement";
-
-const DEFAULT = {
-  enabled: true,
-  title: "新上架",
-  heading: "自媒體爆款短片生成器",
-  body: "抓住前三秒的鉤子，短影音腳本骨架不用等靈感。前三秒鉤子給三種寫法，整支影片的節奏拆解，標題與文案建議一次給。",
-  ctaText: "看完整介紹",
-  ctaLink: "/skill/viral-video-script",
-  image: null,
-};
 
 function readLocal() {
   try {
@@ -24,11 +15,11 @@ function writeLocal(data) {
 }
 
 export async function fetchAnnouncement() {
-  if (DEMO) return readLocal();
+  if (DEMO) return storefrontAnnouncement(readLocal());
   try {
     const res = await fetch(API_BASE + "/api/announcement");
     if (!res.ok) return { ...DEFAULT, enabled: false };
-    return res.json();
+    return storefrontAnnouncement(await res.json());
   } catch {
     // 後端連不上時就不要跳彈窗，總比跳一個空白框好
     return { ...DEFAULT, enabled: false };
@@ -37,7 +28,7 @@ export async function fetchAnnouncement() {
 
 export async function adminUpdateAnnouncement(input) {
   if (DEMO) {
-    const next = { ...readLocal(), ...input };
+    const next = storefrontAnnouncement({ ...storefrontAnnouncement(readLocal()), ...input });
     writeLocal(next);
     return next;
   }

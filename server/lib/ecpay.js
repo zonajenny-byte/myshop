@@ -36,12 +36,16 @@ function readEnv() {
     merchantId,
     hashKey,
     hashIv,
-    sandbox: process.env.ECPAY_SANDBOX !== "false",
+    sandbox: isSandbox(),
   };
 }
 
 export function isConfigured() {
   return !!readEnv();
+}
+
+export function isSandbox() {
+  return process.env.ECPAY_SANDBOX !== "false";
 }
 
 /** .NET 風格的 URL Encode，綠界的 CheckMacValue 就是照這個規則算的 */
@@ -54,7 +58,7 @@ function ecpayUrlEncode(str) {
 
 function sortedQueryString(fields) {
   return Object.keys(fields)
-    .filter((k) => fields[k] !== undefined && fields[k] !== null && fields[k] !== "")
+    .filter((k) => fields[k] !== undefined && fields[k] !== null)
     .sort() // 標準字典序排序，剛好符合官方文件講的「A→Z，第一字母相同比第二字母」
     .map((k) => `${k}=${fields[k]}`)
     .join("&");
@@ -75,10 +79,12 @@ export function verifyCheckMacValue(fields, checkMacValue, hashKey, hashIv) {
 }
 
 function tradeDate(d = new Date()) {
-  // 綠界要求格式 yyyy/MM/dd HH:mm:ss
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} `
-    + `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+  }).formatToParts(d);
+  const { year, month, day, hour, minute, second } = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${year}/${month}/${day} ${hour}:${minute}:${second}`;
 }
 
 /**
@@ -109,12 +115,13 @@ export function buildPaymentForm({ merchantOrderNo, amt, itemDesc, itemNames, no
     OrderResultURL: orderResultUrl,
   };
 
-  const checkMacValue = computeCheckMacValue(fields, hashKey, hashIv);
+  const submittedFields = Object.fromEntries(Object.entries(fields)
+    .filter(([, value]) => value !== undefined && value !== null && value !== ""));
+  const checkMacValue = computeCheckMacValue(submittedFields, hashKey, hashIv);
   const gateway = sandbox ? GATEWAYS.sandbox : GATEWAYS.production;
 
   const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
-  const inputs = Object.entries({ ...fields, CheckMacValue: checkMacValue })
-    .filter(([, v]) => v !== undefined && v !== null && v !== "")
+  const inputs = Object.entries({ ...submittedFields, CheckMacValue: checkMacValue })
     .map(([k, v]) => `  <input type="hidden" name="${k}" value="${esc(v)}">`)
     .join("\n");
 
@@ -134,7 +141,10 @@ export function parseCallback(body) {
   const { hashKey, hashIv } = e;
 
   const { CheckMacValue, ...fields } = body || {};
-  if (!CheckMacValue) return { valid: false, data: null };
+  if (typeof CheckMacValue !== "string" || fields.MerchantID !== e.merchantId ||
+      Object.values(fields).some((value) => typeof value !== "string")) {
+    return { valid: false, data: null };
+  }
 
   const valid = verifyCheckMacValue(fields, CheckMacValue, hashKey, hashIv);
   return { valid, data: valid ? fields : null };

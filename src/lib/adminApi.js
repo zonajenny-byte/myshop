@@ -37,6 +37,27 @@ export function adminSignOut() {
   adminToken.clear();
 }
 
+async function orderRequest(path, options) {
+  const response = await fetch(API_BASE + "/api/admin/orders" + path, {
+    ...options,
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken.get()}` },
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.message || "無法讀取或更新訂單，請確認後台登入狀態。");
+  return data;
+}
+
+export function adminListOrders() {
+  return orderRequest("");
+}
+
+export function adminShipOrder(orderNo, trackingNumber) {
+  return orderRequest(`/${encodeURIComponent(orderNo)}/shipping`, {
+    method: "PATCH",
+    body: JSON.stringify({ trackingNumber }),
+  });
+}
+
 export function isAdminSignedIn() {
   const t = adminToken.get();
   if (!t) return false;

@@ -3,26 +3,12 @@ import { adminToken } from "./adminApi";
 
 const LS_KEY = "ap.demo.articles";
 
-const SEED = [
-  {
-    id: "AR-DEMO-1",
-    title: "為什麼我要做這些工具",
-    body: "有天晚上加班到十點，回家路上腦袋還在跑白天沒解完的問題。\n\n那時候想，如果有個東西能在通勤那二十分鐘裡，幫我把今天結束掉就好了——不是叫我「放鬆一點」那種空話，是真的問幾個問題，把做完的跟沒做完的分開，讓沒做完的排到明天去。\n\n後來就有了「下班的緩衝」這顆工具。其他幾顆也都是這樣來的：都是我自己真的卡住過的地方。",
-    cover: null,
-    tag: "品牌故事",
-    published: true,
-    createdAt: "2026-08-01T10:00:00.000Z",
-    publishedAt: "2026-08-01T10:00:00.000Z",
-    updatedAt: "2026-08-01T10:00:00.000Z",
-  },
-];
-
 function readLocal() {
   try {
     const raw = localStorage.getItem(LS_KEY);
-    if (!raw) { writeLocal(SEED); return [...SEED]; }
+    if (!raw) return [];
     return JSON.parse(raw);
-  } catch { return [...SEED]; }
+  } catch { return []; }
 }
 function writeLocal(list) {
   localStorage.setItem(LS_KEY, JSON.stringify(list));
@@ -49,7 +35,7 @@ async function authedFetch(path, opts = {}) {
 export async function fetchArticles() {
   if (DEMO) {
     return readLocal()
-      .filter((a) => a.published)
+      .filter((a) => a.published && a.id !== "AR-DEMO-1")
       .sort((a, b) => new Date(b.publishedAt || b.createdAt) - new Date(a.publishedAt || a.createdAt))
       .map(({ body, ...rest }) => ({ ...rest, excerpt: excerpt(body) }));
   }
@@ -61,7 +47,7 @@ export async function fetchArticles() {
 export async function fetchArticle(id) {
   if (DEMO) {
     const a = readLocal().find((x) => x.id === id);
-    return a?.published ? a : null;
+    return a?.published && a.id !== "AR-DEMO-1" ? a : null;
   }
   const res = await fetch(API_BASE + `/api/articles/${id}`);
   if (!res.ok) return null;

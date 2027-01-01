@@ -2,9 +2,9 @@
 
 > 每天進步一點，成為更好的自己
 
-一個站賣兩種東西：實體商品（分「水晶」與「能量選物」兩類）與生活 AI 工具（數位）。工具分兩波：Wave 1 七顆有套裝價，Wave 2 陸續上新的單顆賣。共用同一個購物袋、一次結帳。能量小物有後台可以隨時上新品，不用改程式碼。
+AuraPlayground 販售水晶、手作小物與能量選物。商品可透過後台上下架。
 
-React + Vite 前端，`server/` 是配套的 Node 後端。**前端沒有後端也能跑**——沒設定 `VITE_API_BASE` 時進預覽模式，用假資料把所有工具與後台的完整流程跑一遍。
+React + Vite 前端，`server/` 是配套的 Node 後端。**前端沒有後端也能跑**——沒設定 `VITE_API_BASE` 時進預覽模式，用假資料查看商店與後台流程。
 
 ---
 
@@ -17,7 +17,7 @@ npm install
 npm run dev
 ```
 
-打開 http://localhost:5173，商店、工具台、後台都能點，資料是假的或存在瀏覽器裡。
+打開 http://localhost:5173，商店和後台都能點，資料是假的或存在瀏覽器裡。
 
 ### 要真的能上架、真的能收款，兩個都要開
 
@@ -44,43 +44,29 @@ npm run dev
 ```
 src/
   main.jsx  App.jsx  styles.css
-  data/catalog.js       所有工具 + WAVE_1_IDS（套裝鎖定的七顆）+ 即將推出。能量小物種子資料也在這，但不是真正來源
+  data/catalog.js       實體商品分類與預覽商品
   lib/
-    cart.jsx             購物袋（實體、數位、訂閱三種商品混合）
-    api.js               工具執行 / 結帳 API
-    products.js           ← 能量小物的真正資料來源，DEMO 用 localStorage，接後端後打 API；也處理訂閱的購物袋 ID
-    adminApi.js           後台登入 / token
+    cart.jsx             購物袋
+    api.js               結帳 API
+    products.js          商品資料與後台編輯
+    adminApi.js          後台登入與訂單管理
   components/
     ProductCard.jsx  CartDrawer.jsx  AnnouncementModal.jsx
   pages/
-    Home.jsx  Shop.jsx  Skills.jsx  Tools.jsx
-    Admin.jsx             ← 後台，路徑 /admin，故意沒放進主導覽
-    ProductDetail.jsx / SkillDetail.jsx  商品詳細頁（卡片點進去）
-    Articles.jsx / ArticleDetail.jsx     文章列表與內頁
-    VideoScriptLanding.jsx ← 自媒體爆款短片生成器的專屬頁面，路徑 /skill/viral-video-script
+    Home.jsx  Shop.jsx  ProductDetail.jsx
+    Admin.jsx  CheckoutResult.jsx
+    Articles.jsx  ArticleDetail.jsx
 
 server/
-  index.js               Express，商品 CRUD、結帳、綠界 callback、客戶登入、工具執行
-  store.js               商品持久化（JSON 檔案）
-  orders.js              訂單持久化
-  entitlements.js        一次性購買的擁有權與共用判讀次數
-  subscriptions.js       訂閱狀態（見下方「訂閱方案」章節）
-  discountCodes.js       折扣碼：產生、驗證、單次兌現（見下方「折扣碼」章節）
-  announcement.js        首頁公告彈窗設定（後台可改）
-  articles.js            文章：草稿/發布、封面圖、公開與後台兩種列表
-  skillOverrides.js      AI 工具的後台編輯（只覆寫展示層，見下方說明）
-  auth.js                後台密碼登入 + 簽章 token
-  customerAuth.js        客戶登入（magic link）+ 簽章 token，跟後台用不同密鑰
+  index.js              商品、文章、付款通知與訂單管理
+  store.js             商品資料
+  orders.js            訂單資料
+  checkout.js          價格與配送資料驗證
   lib/
-    ecpay.js             綠界金流：CheckMacValue 簽章、付款表單、callback 驗證
-    line.js              LINE 訂單通知（推播新訂單）+ webhook 回覆（打「匯總」查訂單）
-    email.js             寄信（Resend）：登入連結、訂單確認信
-    anthropic.js         呼叫 Anthropic API 的共用函式
-    safety.js            危機關鍵字偵測（下班的緩衝用）
-    toolRunner.js         工具執行註冊表，SKILL_ID_MAP 對照購買記錄
-  prompts/
-    labelReader.js  commuteDecompress.js  stylePlanning.js
-    videoScript.js  investPlanner.js       已接 AI 的五顆工具的 system prompt
+    pricing.js          商品小計與運費
+    ecpay.js            綠界付款表單與通知驗證
+    line.js             LINE 訂單通知
+    email.js            Resend 訂單確認信
 ```
 
 ---
@@ -119,37 +105,41 @@ Railway、Render 這類有持久磁碟的平台沒有這個問題。
 
 ---
 
-## 購物袋的邏輯
+## 購物袋與結帳
 
-| | 實體 | 數位 |
-|---|---|---|
-| 收件地址 | 必填 | 不問 |
-| 運費 | NT$80，滿 2,000 免運 | 不收 |
-| 交付 | 3–5 個工作天出貨 | 付款完成立刻開通 |
+實體商品需填收件資料。運費 NT$80，商品小計滿 NT$2,000 免運。後端會重算價格與運費，並檢查商品是否仍可購買。
 
-**混買會怎樣**：手鍊 + 食安解讀器放同一袋，結帳一次。表單會出現地址欄（因為有實體商品），運費只算實體那部分的金額。
+| 端點 | 用途 |
+|---|---|
+| `POST /api/checkout` | 建立訂單並產生目前金流付款表單 |
+| `POST /api/ecpay/notify` | 接收綠界付款通知 |
+| `POST /api/ecpay/result` | 導回商店的付款結果頁 |
+| `POST /api/newebpay/notify` | 接收藍新 MPG 付款通知 |
+| `POST /api/newebpay/return` | 驗證付款導回資料並導回商店 |
 
-**Wave 1 七顆到齊自動跳套裝價** NT$4,900，不用另外把套裝加進購物袋。Wave 2 之後上的新工具是單顆賣，不會因為新增商品而不小心把套裝條件從七顆變多顆——`WAVE_1_IDS` 鎖死在 `catalog.js`，之後上新品不用管這塊。
+### 藍新金流（NewebPay MPG）
 
-購物袋按鈕固定在畫面右下角，不管在哪一頁都找得到。
+付款方式由 Railway 後端環境變數選擇，不在網站頁面裡填金鑰。先到藍新會員專區取得商店代號與 API Hash Key、Hash IV，再把以下變數加到 Railway：
 
----
+```env
+PAYMENT_PROVIDER=newebpay
+NEWEBPAY_MERCHANT_ID=
+NEWEBPAY_HASH_KEY=
+NEWEBPAY_HASH_IV=
+NEWEBPAY_SANDBOX=true
+```
 
-## 接金流與工具執行後端
+先用藍新測試商店與測試站完成一筆付款，確認網站訂單改為已付款、訂單確認信送出，再把藍新正式商店憑證放入正式環境並設定 `NEWEBPAY_SANDBOX=false`。信用卡一次付清需在藍新商店啟用。商店代號、Hash Key、Hash IV 不要貼到對話或寫入程式碼。
 
-`server/` 現在管商品上下架 + 綠界結帳 + 客戶登入 + 工具執行（目前食安標示解讀器與下班的緩衝真的接了 AI）：
+新版 MPG 會將交易欄位以 AES-256-CBC 加密成 `TradeInfo`，並用 SHA256 產生 `TradeSha`。後端驗證簽章、解密通知，並核對商店代號、訂單、金額及交易序號後才標記已付款。付款通知走 `/api/newebpay/notify`；付款頁導回走 `/api/newebpay/return`，不會代替背景通知確認付款。
 
-| 端點 | 用途 | 狀態 |
-|---|---|---|
-| `POST /api/checkout` | 建訂單，回傳綠界金流的自動送出表單 `{ formHtml }` | ✓ 已接好 |
-| `POST /api/ecpay/notify` | 綠界的付款結果通知（server-to-server） | ✓ 已接好 |
-| `POST /api/ecpay/result` | 使用者付款完瀏覽器導回這裡 | ✓ 已接好 |
-| `POST /api/notify` | 收「做好通知我」的 Email | ✓ 已接好（還沒接寄信服務，先印 log） |
-| `POST /v1/auth/magic-link` | 寄一次性登入連結，連結指向 `/tools?token=xxx` | ✓ 已接好（還沒接寄信服務，先印 log） |
-| `GET /v1/entitlements` | 回傳 `{ skill_ids: [], credits: 287 }` | ✓ 已接好 |
-| `POST /v1/tool/run` | 跑一顆工具，回傳 `{ result, credits }` | ✓ 已接好，`label-reader` 跟 `commute-decompress` 真的接了 Anthropic API |
+切換後，保留原本的 `ECPAY_MERCHANT_ID`、`ECPAY_HASH_KEY`、`ECPAY_HASH_IV` 和 `ECPAY_SANDBOX`，直到綠界舊待付款訂單不再需要回呼。既有已付款訂單留在原訂單紀錄，不會重建或刪除。
 
-### 綠界金流（ECPay）
+藍新官方文件：[API 文件下載](https://www.newebpay.com/website/Page/content/download_api)（線上交易 MPG 技術串接手冊）。
+
+### 綠界金流（ECPay；舊訂單通知相容）
+
+只有 `PAYMENT_PROVIDER=ecpay` 時，新訂單才會走綠界。切換到藍新後，保留這些設定供舊訂單回呼驗證。
 
 三個環境變數一到手，填進 `server/.env` 就是上線，不用改任何程式碼：
 
@@ -168,14 +158,14 @@ ECPAY_HASH_KEY=5294y06JbISpM5x9
 ECPAY_HASH_IV=v77hoKGq4kWxNNIS
 ```
 
-只能在 `ECPAY_SANDBOX=true` 用，走的是綠界的測試環境，不會有真的金流。填上這組就能把「加入購物車 → 結帳 → 導去綠界付款頁 → 付款完成 → 數位商品開通」整條路走一遍。正式營業前換成你自己申請到的正式金鑰即可。
+只能在 `ECPAY_SANDBOX=true` 用，走的是綠界的測試環境，不會有真的金流。填上這組就能把「加入購物車 → 結帳 → 導去綠界付款頁 → 付款完成 → 訂單顯示已付款」整條路走一遍。正式營業前換成你自己申請到的正式金鑰即可。
 
 也可以在 [vendor.ecpay.com.tw](https://vendor.ecpay.com.tw) 後台「系統開發 → 系統介接測試」申請你專屬的沙盒帳號，效果一樣，只是不用共用那組公開的。
 
 **運作方式**：
 
 1. `/api/checkout` 收到訂單後，把交易欄位依綠界規定的方式排序、算出 `CheckMacValue` 檢查碼，組成一個會自動送出的表單，導去綠界的付款頁
-2. 使用者刷卡完成後，綠界會從**伺服器**直接打 `/api/ecpay/notify`（這支的正式名稱其實是 `ReturnURL`，命名容易誤會——它不是瀏覽器會經過的地方）；這裡驗證檢查碼、把訂單標記為已付款，數位商品就寫入該 Email 的擁有權與 300 次點數
+2. 使用者刷卡完成後，綠界會從**伺服器**直接打 `/api/ecpay/notify`（這支的正式名稱其實是 `ReturnURL`，命名容易誤會——它不是瀏覽器會經過的地方）；這裡驗證檢查碼、把訂單標記為已付款，並寄出訂單確認信
 3. 使用者的**瀏覽器**另外被導回 `/api/ecpay/result`，這支只負責顯示「謝謝購買」，真正算數的是第 2 步
 
 **金鑰只能放後端。** 前端這包完全不碰 HashKey/HashIV。
@@ -191,59 +181,9 @@ node -e "import('./lib/ecpay.js').then(m => console.log(m.selfTest()))"
 
 **本機測試 webhook 收不到怎麼辦**：綠界的伺服器連不到 `http://localhost`，本機開發如果要真的收到 `/api/ecpay/notify` 的通知，需要用 [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) 之類的工具開一個對外網址，把 `BACKEND_URL` 設成那個網址。部署到 Railway 之後就不需要這個，因為那本來就是對外網址。
 
-### 客戶登入與工具執行
-
-三步驟串起來：客戶用 Email 拿登入連結 → 憑登入 token 查有沒有買過某顆工具 → 有買而且還有次數才會真的呼叫 AI。
-
-```
-POST /v1/auth/magic-link  { email }              → 寄登入連結（目前印在 server log，還沒接寄信服務）
-GET  /v1/entitlements     Authorization: Bearer   → { skill_ids: [...], credits: 300 }
-POST /v1/tool/run         Authorization: Bearer   → 跑一顆工具，扣一次額度
-```
-
-**目前接了 Anthropic API 的有五顆：**
-
-- `label-reader`（食安標示解讀器）——單輪，拍照判讀，prompt 在 `server/prompts/labelReader.js`
-- `commute-decompress`（下班的緩衝）——多輪對話，prompt 在 `server/prompts/commuteDecompress.js`
-- `style-planning`（個人風格規劃）——只用使用者列出的衣物排搭配，prompt 裡明確禁止評論身形外貌
-- `viral-video-script`（自媒體爆款短片生成器）——三種不同心理機制的鉤子，prompt 裡禁止保證流量
-- `invest-planner`（月加薪投資器）——**數字由程式算、AI 只負責解讀**，見下方說明
-
-**月加薪投資器的特殊設計**：複利是精確數學，算錯會直接誤導財務決定，所以 `server/prompts/investPlanner.js` 的 `compute()` 先用標準年金終值公式把所有數字算好，再把算好的數字餵給 AI，AI 只負責寫「解讀」（通膨說明與觀察）。風險說明是寫死的 `FIXED_NOTES`，不讓 AI 改寫或漏寫——測過即使 AI 回傳「投資穩賺不賠」也蓋不掉那四條警語。
-
-其他工具呼叫 `/v1/tool/run` 會回 `501 not_implemented`——不是壞掉，是還沒寫那幾顆的 prompt。要接新的一顆，照 `labelReader.js`（單輪）或 `commuteDecompress.js`（多輪）的形狀寫一支新檔案，在 `server/lib/toolRunner.js` 的 `TOOLS` 註冊一個函式就串起來了。
-
-**下班的緩衝有安全轉導機制，設計上刻意獨立於 AI 服務。** 使用者的話如果透露自我傷害、輕生這類危機訊號，`server/lib/safety.js` 的關鍵字比對會在呼叫 AI **之前**就攔下來，改回傳安心專線 1925 的轉導訊息——就算 `ANTHROPIC_API_KEY` 沒設定或 Anthropic 服務當下打不通，這層防護照樣有效，不會因為 AI 掛了就漏接危機訊號。第二層防護是 system prompt 裡也交代模型自己留意沒命中關鍵字、但語意上同樣透露危機的說法。兩層攔下來的對話都不會扣使用者的判讀次數。
-
-可以直接跑這個確認關鍵字判斷本身沒問題（不用金鑰，純邏輯）：
-
-```bash
-cd server
-node -e "import('./lib/safety.js').then(m => console.log(m.detectCrisis('今天真的撐不下去了')))"
-```
-
-環境變數：
-
-```
-ANTHROPIC_API_KEY=          # 去 console.anthropic.com 申請
-ANTHROPIC_MODEL=claude-sonnet-5   # 選填，想省成本可以換 Haiku 系列
-CUSTOMER_TOKEN_SECRET=      # 客戶登入用的簽章密鑰，要跟 TOKEN_SECRET 不一樣
-```
-
-**扣額度的順序刻意設計過**：驗證登入 → 確認買過這顆 → 確認還有次數 → 呼叫 AI 成功 → 才扣一次額度。中間任何一步沒過，或 AI 呼叫失敗，都不會扣到客戶的額度——不會有「AI 掛了但錢/次數還是被扣」這種事。
-
-**魔法連結還沒接真的寄信服務。** 目前 `/v1/auth/magic-link` 只把連結印在伺服器的 log 裡，客人實際上收不到信。正式上線前要接 Resend、SendGrid 之類的寄信 API，把 `server/index.js` 裡那行 `console.log` 換成真的寄信呼叫——其餘登入邏輯不用動。
-
-一次食安標示判讀呼叫大約 NT$0.3–0.6（依實際輸出長度，Sonnet 系列），圖片本身不太影響 token 成本，主要看回傳的 JSON 有多長。**下班的緩衝之後如果要接，是多輪對話**，一次收尾要 4–5 個來回，成本結構會跟其他六顆不同，上線後要單獨追蹤。
-
 ### 寄信（Resend）
 
-**賣數位商品前這個一定要設定**——不然客人付了錢收不到登入連結，拿不到買的東西。
-
-會寄兩種信：
-
-- **登入連結**：客人在工具台輸入 Email 索取，或買了數位商品後自動寄出
-- **訂單確認信**：付款成功後寄，內容依訂單類型變化（有實體商品才提出貨時間，有收件地址才顯示地址）
+付款成功後寄出訂單確認信，內含訂單編號、金額及收件資料。
 
 設定：
 
@@ -256,7 +196,7 @@ RESEND_FROM=AuraPlayground <noreply@auraplayground.com>
 
 免費方案每月 3000 封、**每天上限 100 封**。一般訂單量夠用，但如果做活動一天可能超過 100 筆訂單，要先升級方案，不然當天後面的信會寄不出去。
 
-**寄信失敗不會影響訂單**：`lib/email.js` 自己接住所有錯誤，訂單該怎麼處理還是怎麼處理，客人頂多是沒收到信，不會因為 Resend 掛掉就導致付款成功卻訂單失敗。沒設定金鑰時，登入連結仍會印在伺服器 log，開發階段可以自己複製來測。
+付款確認後會交由 Resend 寄信。暫時性錯誤會用同一寄送識別碼重試一次。
 
 ---
 
@@ -319,13 +259,12 @@ node -e "import('./lib/line.js').then(m => console.log(m.formatSummary({count:52
 
 ---
 
-### 首頁改版：分類橫向列、組合卡優先、售完覆蓋層
+### 首頁分類與售完提示
 
-**首頁橫幅**：只有首頁的橫幅是滿版寬度、尖角、上下間距縮小（`.hero-full` 這個修飾 class）。後台、工具詳細頁、工具台共用的 `.hero` 維持原本的圓角容器樣式，不受影響——這三個地方沒有理由跟著改。
+**首頁橫幅**：只有首頁的橫幅是滿版寬度、尖角、上下間距縮小（`.hero-full` 這個修飾 class）。其他頁面使用圓角 `.hero`。
 
 **分類橫向列**：首頁改成一個分類一列，各展示到 5 件商品（不到 5 件就顯示現有的，不會硬湊數）。`src/pages/Home.jsx` 用 `CATEGORIES` 這個清單自動產生每個分類的區塊，之後加新分類不用改這支檔案。橫向排列用 `.hrow`，超過螢幕寬度會左右滑動，不會擠爆版面。
 
-**組合商品優先顯示**：AI 工具那列的第一張卡固定是「七顆全帶」的組合卡，不是隨機哪一顆工具。卡片上兩個價格：上面是七顆各自加總的原價（劃線），下面是套裝優惠價，讓客人一眼看出差異。這張卡的邏輯寫在 `Home.jsx` 的 `BundleCard`，點下去會連到 `/skills`。
 
 **售完覆蓋層**：後台商品編輯多了「手動標成售完」的獨立開關，跟庫存數字分開——庫存還有也能先標成售完（例如想先下架但不刪商品）。畫面上任一條件成立（手動標記或庫存 0）就會在商品圖上疊一層半透明白色遮罩，中間一個白框白字的「售完」徽章。判斷邏輯在 `ProductCard.jsx`：`p.soldOut === true || p.stock === 0`。
 
@@ -342,7 +281,7 @@ RAILWAY_VOLUME_MOUNT_PATH 環境變數 → 有掛 Volume 用這個路徑
 沒有的話                          → 退回 server/ 目錄本身（本機開發的行為，跟以前一樣）
 ```
 
-Railway 掛 Volume 時會自動注入 `RAILWAY_VOLUME_MOUNT_PATH`，不用手動設定任何環境變數。**測過完整流程**：掛 Volume → 上傳圖片、改後台內容 → 模擬整個容器重建（清空 server/ 底下所有資料檔跟 uploads/）→ 重新啟動 → 商品、圖片檔案本身、AI 工具的編輯內容全部還在。
+Railway 掛 Volume 時會自動注入 `RAILWAY_VOLUME_MOUNT_PATH`，不用手動設定任何環境變數。**測過完整流程**：掛 Volume → 上傳圖片、改後台內容 → 模擬整個容器重建（清空 server/ 底下所有資料檔跟 uploads/）→ 重新啟動 → 商品、圖片檔案本身、文章全部還在。
 
 沒掛 Volume 不會報錯，只是退回目前的行為（重新部署會清空）——所以看到這段說明不用緊張，接不接、什麼時候接都可以，先確認商店運作正常再處理也沒關係。
 
@@ -375,7 +314,7 @@ Railway 掛 Volume 時會自動注入 `RAILWAY_VOLUME_MOUNT_PATH`，不用手動
 
 ### 一列顯示幾件商品
 
-商品列表頁（水晶、能量選物、AI 工具）右上角有三個按鈕，可以切換一列顯示 3、4、5 件。存在瀏覽器的 `localStorage`，切一次全站記得，不用每頁重選。**只在桌機生效**——手機版固定兩欄，五欄擠在手機螢幕上字會小到看不清楚，切換鈕在窄螢幕會自動隱藏（`.gridcols` 的 `max-width:719px` 規則）。
+商品列表頁（水晶、能量選物）右上角有三個按鈕，可以切換一列顯示 3、4、5 件。存在瀏覽器的 `localStorage`，切一次全站記得，不用每頁重選。**只在桌機生效**——手機版固定兩欄，五欄擠在手機螢幕上字會小到看不清楚，切換鈕在窄螢幕會自動隱藏（`.gridcols` 的 `max-width:719px` 規則）。
 
 實作在 `src/lib/gridPrefs.jsx`，用 CSS 自訂屬性 `--pgrid-cols` 控制欄數，比每個頁面各自管理欄數乾淨。
 
@@ -383,35 +322,13 @@ Railway 掛 Volume 時會自動注入 `RAILWAY_VOLUME_MOUNT_PATH`，不用手動
 
 ### 商品輪播圖
 
-商品詳細頁（水晶/能量選物跟 AI 工具都支援）可以顯示多張圖輪播，不是只有一張靜態圖。後台編輯商品時多了「輪播圖」區塊，一次加一張、可以個別刪除。
+商品詳細頁可以顯示多張圖輪播，不是只有一張靜態圖。後台編輯商品時多了「輪播圖」區塊，一次加一張、可以個別刪除。
 
 **輪播圖跟卡片用的主圖/第二張圖是分開管理的**：主圖、第二張圖是給商品列表卡片 hover 換圖用的（見上面「商品展示圖」那段），輪播圖是給進到商品詳細頁後看更多角度用的。詳細頁實際顯示的圖片清單是「主圖 + 輪播圖」接在一起，只有主圖時輪播會自動退化成單張顯示，不用另外判斷要不要顯示切換箭頭。
 
 **做的時候抓到一個真的會讓照片消失的 bug**：一次連續上傳好幾張輪播圖時，檔名只靠時間戳記（精度到毫秒）加商品編號組成，如果兩次上傳剛好落在同一毫秒內，後面的檔案會直接覆蓋前面的，導致你以為上傳了三張、實際上只剩一張。已經修好——檔名現在多加一段隨機碼，就算同一毫秒呼叫也不會撞。測過快速連續上傳三張，確認三個檔案都完整保留、路徑互不相同。
 
-商品整個刪除、或後台點「還原」AI 工具內容時，輪播圖的實體檔案也會一併清掉，不會留下沒人指到的孤兒檔案。
-
----
-
-### AI 工具的後台編輯
-
-後台可以改 AI 工具的名稱、英文名、價格、一句話介紹、功能重點、使用限制、氛圍圖。
-
-**存的是「覆寫」不是完整資料。** 工具清單、`toolKey`、判讀邏輯還是寫在 `src/data/catalog.js`——那些是程式行為，不該讓人從後台改壞。後台改的只疊在展示層上面。
-
-這樣設計的三個好處：
-
-- 沒改過的工具不佔空間，`skillOverrides.json` 裡只有你真的動過的那幾顆
-- 之後程式碼更新了工具的預設文案，沒被覆寫的欄位會自動跟著更新
-- **`toolKey` 不在可覆寫清單裡**，改不到——不然把 toolKey 改成不存在的值，那顆工具就再也跑不起來了
-
-**改價格會真的生效到結帳**：`src/lib/products.js` 的 `byId()` 拿的是套用過覆寫的清單，不是 catalog.js 的靜態值。這點特別測過——直接用靜態清單的話，後台改了價卻還是照原價收，這種錯很難被發現。
-
-**AI 工具也能有商品照片，跟水晶商品一樣**：可以傳主圖、第二張圖（滑鼠移上去換圖用）、還有商品頁的氛圍橫幅，三張各自獨立。`ProductCard.jsx` 本來就不限制圖片只能給實體商品用，所以只要後台傳了圖，AI 工具的卡片就會跟水晶商品一樣顯示照片、有 hover 換圖效果，不用改前端卡片邏輯。
-
-**套裝價不受影響**：七顆全帶固定 NT$4,900，就算你把其中一顆的單價改成 9,999，套裝價還是 4,900。單買那顆才會是新價格。
-
-**還原**：編輯畫面有「還原成原本的內容」，把覆寫刪掉就回到程式碼裡的預設值。
+商品刪除時，輪播圖的實體檔案也會一併清掉，不會留下沒人指到的孤兒檔案。
 
 ---
 
@@ -441,68 +358,12 @@ Railway 掛 Volume 時會自動注入 `RAILWAY_VOLUME_MOUNT_PATH`，不用手動
 
 ---
 
-### 折扣碼
-
-後台可以產生一次性折扣碼，固定打七折（折扣 30%），**只打在數位工具（skills）上**，不影響能量小物或訂閱。
-
-**怎麼用**：`/admin` 後台頁面最下面有「折扣碼產生器」，點「+ 產生新折扣碼」，會出現一組像 `AB12-CD34` 這樣的碼（去掉了容易看錯的 0/O/1/I）。客人結帳時在購物袋的折扣碼欄位輸入這組碼，套用成功會即時看到折扣金額。
-
-**只能用一次是怎麼保證的**：折扣碼「用掉」這件事發生在**付款確認成功之後**（`server/index.js` 的 ecpay notify 那支），不是結帳當下——這樣設計是為了避免有人結帳到一半又棄單，卻把碼白白燒掉。結帳當下只檢查碼還沒被用過，真正標記用掉是綁在綠界回傳付款成功的那一刻。
-
-```bash
-cd server
-node -e "import('./discountCodes.js').then(m => console.log(m.generate()))"
-```
-
-跑出來的物件包含 `code`、`discountPercent`、`used`（初始是 false）。
-
----
-
-### 訂閱方案（目前只有自媒體爆款短片生成器有）
-
-`/skill/viral-video-script` 這個專屬頁面有兩種買法：一次性 NT$850（跟其他工具共用 300 次判讀池），或訂閱 NT$300/月（這顆工具在訂閱期間不限次數，不佔共用池）。
-
-**運作方式**：
-
-- 購物袋裡訂閱項目用 `原始商品ID:sub` 表示（例如 `AP-SL-22:sub`），跟一次性購買的同一顆工具完全分開計價，兩者可以同時在購物袋裡不互相影響
-- 付款成功後，`server/subscriptions.js` 記錄這個 Email 對這顆工具的訂閱到期日，續訂會從**原本到期日往後延**，不會因為提早續訂而少算天數
-- `/v1/tool/run` 執行工具時，除了看有沒有買過（`entitlements`），也會看有沒有有效訂閱（`subscriptions`）——兩者符合其一就放行，訂閱期間完全不扣共用額度池
-
-**老實講清楚這裡的限制**：目前訂閱是「付一次錢、開通一個月」，**不是真正的自動每月扣款**。綠界的一次性收款（AioCheckOut，就是這個專案已經接好的）跟真正的訂閱扣款（定期定額，另一組 API，欄位跟簽章方式都不一樣）是兩套完全不同的整合。要做到「訂閱後每月自動扣款、不用客人手動再付一次」，需要另外接綠界的定期定額 API——這塊還沒做。現在的訂閱模式，客人月底前要手動回來續訂一次，不會被誤扣錢，但也不會自動扣。
-
-```bash
-cd server
-node -e "import('./subscriptions.js').then(m => console.log(m.subscribe('test@example.com','AP-SL-22',1)))"
-```
-
----
-
 ## 部署
 
-前端 Vercel，`server/` 另外放（Railway 有持久磁碟，比較適合 `products.json` 這種存法）。
+1. Railway 後端的 Root Directory 設為 `server`，啟動指令為 `npm start`。正式服務掛上 Volume 保存訂單、商品資料和圖片。如果已有訂單或圖片，先備份現用資料並移到 Volume。確認 `/health` 回傳 `ok: true`。 [Railway Volume 設定](https://docs.railway.com/volumes)
+2. Railway 設 `ADMIN_PASSWORD`、`TOKEN_SECRET`、`BACKEND_URL`（公開 HTTPS 後端網址）、`FRONTEND_URL`（付款後返回的商店網址）和 `CORS_ORIGIN`（所有會使用此後端的前端 origin，以逗號分隔）。Vercel 的對應環境設定 `VITE_API_BASE` 為該後端網址並重新建置。 [後端設定範本](server/.env.example)
+3. 測試環境使用 `ECPAY_SANDBOX=true` 與綠界公開測試資料。用一筆測試信用卡訂單確認付款後回到 `/checkout/result`、綠界成功呼叫 `/api/ecpay/notify`，以及 `/admin` 顯示已付款。綠界廠商後台的「模擬付款」只確認通知可達，訂單會保留原付款狀態。 [綠界測試資訊](https://developers.ecpay.com.tw/2856/) · [付款通知規格](https://developers.ecpay.com.tw/2878/)
+4. 正式環境在 Railway 設定正式的 `ECPAY_MERCHANT_ID`、`ECPAY_HASH_KEY`、`ECPAY_HASH_IV` 與 `ECPAY_SANDBOX=false`。部署後用取得同意的首筆正式交易核對綠界交易序號、網站訂單金額和付款狀態。切換前既有的待付款訂單如缺少後端計價明細，請在綠界廠商後台人工核對。 [綠界金流介接設定](https://support.ecpay.com.tw/28684/)
+5. 在 Resend 驗證寄件網域，將 `RESEND_API_KEY` 與 `RESEND_FROM` 設在 Railway。用測試信箱確認信件送達。重新部署後，再以同一筆測試訂單和商品圖片確認 Volume 中的資料仍可讀取。 [Resend 網域驗證](https://resend.com/blog/new-domain-verification-experience)
 
-```bash
-git add -A
-git commit -m "feat: 後台上架 + 能量小物與 AI 工具的合併商店"
-git push
-```
-
-Vercel 匯入這個 repo，環境變數設 `VITE_API_BASE=https://你的後端網址`。
-
-`vercel.json` 已經設好 SPA rewrite，`/tools`、`/admin` 這類路徑直接開才不會 404。
-
-`server/` 部署到 Railway：環境變數設好 `ADMIN_PASSWORD`、`TOKEN_SECRET`、`CORS_ORIGIN`（填你的 Vercel 網域）、`BACKEND_URL`（Railway 給你的網址）、`FRONTEND_URL`（Vercel 網域），金鑰到手後再加上 `ECPAY_MERCHANT_ID`、`ECPAY_HASH_KEY`、`ECPAY_HASH_IV`。
-
----
-
-## 界線（不要為了轉換率拿掉）
-
-商品頁與工具結果裡的使用限制是刻意寫上去的：
-
-- **食安 / 保養品**：判讀標示，不是實驗室檢驗，也不是皮膚科診斷
-- **難開口的對話**：涉及暴力、控制或恐懼的關係不產出腳本，直接指向 113
-- **下班的緩衝**：偵測到危機訊號會停止收尾流程，改顯示 1925
-- **大決定拆解**：不給法律、稅務、投資建議
-- **買房**：不預測房價、不評估增值、不出具法律意見
-
-這些同時是法規風險的防線，也是品牌可信度的來源。
+`npm run build` 驗證前端建置，`npm --prefix server test` 驗證本機結帳、付款通知、訂單確認信與後台出貨。這兩項檢查可在設定正式金鑰之前執行。

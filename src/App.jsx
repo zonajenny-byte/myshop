@@ -1,17 +1,15 @@
 import { useEffect, useState } from "react";
-import { Link, NavLink, Route, Routes, useLocation } from "react-router-dom";
+import { Link, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { CartProvider, useCart } from "./lib/cart";
-import { fetchPhysical, primeSkills } from "./lib/products";
+import { fetchPhysical } from "./lib/products";
 import { fetchSocialLinks } from "./lib/socialLinks";
 import CartDrawer from "./components/CartDrawer";
 import AnnouncementModal from "./components/AnnouncementModal";
 import Home from "./pages/Home";
 import Shop from "./pages/Shop";
-import Skills from "./pages/Skills";
-import Tools from "./pages/Tools";
 import Admin from "./pages/Admin";
+import CheckoutResult from "./pages/CheckoutResult";
 import ProductDetail from "./pages/ProductDetail";
-import SkillDetail from "./pages/SkillDetail";
 import Articles from "./pages/Articles";
 import ArticleDetail from "./pages/ArticleDetail";
 
@@ -20,8 +18,6 @@ const NAV = [
   ["/", "首頁", "Home", true],
   ["/shop", "水晶", "Crystal", false],
   ["/selected", "能量選物", "Selected", false],
-  ["/skills", "AI 工具", "AI Tools", false],
-  ["/tools", "工具台", "Console", false],
   ["/articles", "文章", "Journal", false],
 ];
 
@@ -77,7 +73,6 @@ function MobileMenu({ open, onClose }) {
         <button className="menu-item" onClick={() => { onClose(); setCartOpen(true); }}>
           購物袋{count > 0 ? `（${count}）` : ""}
         </button>
-        <NavLink to="/tools" onClick={onClose} className="menu-item">我買的工具</NavLink>
       </nav>
     </div>
   );
@@ -123,13 +118,46 @@ function SocialFabs() {
 }
 
 function Footer() {
+  const [links, setLinks] = useState(null);
+  useEffect(() => { fetchSocialLinks().then(setLinks); }, []);
+
+  const contactLinks = [
+    links?.lineUrl && { label: "官方 LINE", url: links.lineUrl },
+    links?.igUrl && { label: "Instagram", url: links.igUrl },
+  ].filter(Boolean);
+
   return (
     <footer>
-      <div className="wrap">
+      <div className="wrap footer-content">
         <div className="fbrand">{TAGLINE}</div>
-        AuraPlayground × SuperStar．價格為新台幣含稅。<br />
-        AI 工具為生活輔助用途，不提供醫療、營養、心理治療、法律或投資服務。<br />
-        情緒持續影響生活時，安心專線 1925，24 小時。
+        <div className="footer-columns">
+          <section className="footer-block" aria-labelledby="footer-contact-title">
+            <h2 id="footer-contact-title">客服聯絡</h2>
+            {contactLinks.length ? (
+              <div className="footer-contact-links">
+                {contactLinks.map((item) => (
+                  <a key={item.label} href={item.url} target="_blank" rel="noopener noreferrer">
+                    {item.label} <span aria-hidden="true">↗</span>
+                  </a>
+                ))}
+              </div>
+            ) : (
+              <p>聯絡客服時，請附上訂單編號以便查詢。</p>
+            )}
+            <p>商品瑕疵、寄錯或訂單問題，請聯絡客服並提供訂單編號。</p>
+          </section>
+
+          <section className="footer-block" aria-labelledby="footer-refund-title">
+            <h2 id="footer-refund-title">退貨與退款</h2>
+            <p>網路購買的實體商品，收受商品後七日內可依規定通知解除契約，無須說明理由或負擔費用。依消費者要求製作的客製商品等法定例外，會於購買前另行清楚告知。</p>
+            <p>退款將於收到退回商品或取回商品次日起十五日內辦理。需要協助時，請透過客服連結聯絡並提供訂單編號。</p>
+            <div className="footer-law-links">
+              <a href="https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=J0170001" target="_blank" rel="noopener noreferrer">消費者保護法第 19 條與第 19-2 條</a>
+              <a href="https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=J0170012" target="_blank" rel="noopener noreferrer">通訊交易解除權例外規定</a>
+            </div>
+          </section>
+        </div>
+        <div className="footer-bottom">AuraPlayground × SuperStar．價格為新台幣含稅。</div>
       </div>
     </footer>
   );
@@ -147,7 +175,7 @@ export default function App() {
 
   // 一開始就把能量小物清單拉進來，購物袋才能正確解析商品 ID，
   // 不用等到 Home 或 Shop 頁面先渲染過一次。
-  useEffect(() => { fetchPhysical(); primeSkills(); }, []);
+  useEffect(() => { fetchPhysical(); }, []);
 
   return (
     <CartProvider>
@@ -158,13 +186,14 @@ export default function App() {
           <Route path="/" element={<Home />} />
           <Route path="/shop" element={<Shop categoryKey="crystal" />} />
           <Route path="/selected" element={<Shop categoryKey="selected" />} />
-          <Route path="/skills" element={<Skills />} />
-          <Route path="/tools" element={<Tools />} />
           <Route path="/admin" element={<Admin />} />
+          <Route path="/checkout/result" element={<CheckoutResult />} />
           <Route path="/product/:id" element={<ProductDetail />} />
-          <Route path="/skill/:toolKey" element={<SkillDetail />} />
           <Route path="/articles" element={<Articles />} />
           <Route path="/article/:id" element={<ArticleDetail />} />
+          {["/skills/*", "/skill/*", "/tools/*"].map((path) => (
+            <Route key={path} path={path} element={<Navigate to="/shop" replace />} />
+          ))}
           <Route path="*" element={<Home />} />
         </Routes>
       </main>

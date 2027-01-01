@@ -1,0 +1,92 @@
+import { useEffect, useState } from "react";
+import { adminListOrders, adminShipOrder } from "../lib/adminApi";
+import { money } from "../lib/cart";
+
+const PAYMENT_LABELS = { pending: "待付款", paid: "已付款", failed: "付款失敗" };
+const date = new Intl.DateTimeFormat("zh-TW", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Taipei" });
+
+function OrderDetails({ order, onUpdate }) {
+  const [trackingNumber, setTrackingNumber] = useState(order.trackingNumber || "");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const address = order.shippingTo;
+  const providerName = order.paymentProvider === "newebpay" ? "藍新" : "綠界";
+
+  async function ship(event) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage("");
+    try {
+      const updated = await adminShipOrder(order.orderNo, trackingNumber);
+      onUpdate(updated);
+      setMessage("已儲存出貨資料。");
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <details style={{ marginTop: 12 }}>
+      <summary>
+        {order.orderNo} · {PAYMENT_LABELS[order.status] || order.status} · {money(order.amount)}
+        {order.sandbox && ` · ${providerName}測試`}
+        {address && order.status === "paid" && (order.shippedAt ? " · 已出貨" : " · 待出貨")}
+      </summary>
+      <p>{order.buyer?.name} · {order.buyer?.email}</p>
+      <p>下單時間 {date.format(new Date(order.createdAt))}</p>
+      {order.tradeNo && <p>{providerName}交易序號 {order.tradeNo}</p>}
+      <ul>
+        {(order.itemDetails || (order.items || []).map((id) => ({ id, name: id }))).map((item, index) => (
+          <li key={`${item.id}-${index}`}>{item.name}</li>
+        ))}
+      </ul>
+      <p>運費 {money(order.shipping || 0)}</p>
+      {address && <p>收件資訊 {address.county}{address.address} · {address.phone}{address.note && ` · ${address.note}`}</p>}
+      {order.shippedAt && <p>出貨時間 {date.format(new Date(order.shippedAt))}</p>}
+      {address && order.status === "paid" && (
+        <form onSubmit={ship}>
+          <label className="flabel" htmlFor={`tracking-${order.orderNo}`}>物流單號</label>
+          <input id={`tracking-${order.orderNo}`} className="field" value={trackingNumber}
+            maxLength={100} required onChange={(event) => setTrackingNumber(event.target.value)} />
+          <button className="btn" disabled={busy || !trackingNumber.trim()}>
+            {order.shippedAt ? "更新物流單號" : "標記已出貨"}
+          </button>
+          {message && <p role="status">{message}</p>}
+        </form>
+      )}
+    </details>
+  );
+}
+
+export default function AdminOrders() {
+  const [orders, setOrders] = useState(null);
+  const [search, setSearch] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    adminListOrders().then((list) => { if (active) setOrders(list); })
+      .catch((err) => { if (active) setError(err.message); });
+    return () => { active = false; };
+  }, []);
+
+  const query = search.trim().toLowerCase();
+  const filtered = orders?.filter((order) => [order.orderNo, order.tradeNo, order.trackingNumber,
+    order.buyer?.name, order.buyer?.email].some((value) => String(value ?? "").toLowerCase().includes(query)));
+
+  return (
+    <section className="card" id="admin-orders" style={{ marginBottom: 20 }}>
+      <h2 style={{ fontSize: 22 }}>訂單管理</h2>
+      <label className="flabel" htmlFor="order-search">搜尋訂單編號、交易序號、物流單號、姓名或 Email</label>
+      <input id="order-search" className="field" type="search" value={search}
+        onChange={(event) => setSearch(event.target.value)} />
+      {error && <p className="msg err" role="alert">{error}</p>}
+      {!orders && !error && <p role="status">載入訂單中⋯⋯</p>}
+      {filtered?.length === 0 && <p>{query ? "找不到符合的訂單。" : "目前沒有訂單。"}</p>}
+      {filtered?.map((order) => <OrderDetails key={order.orderNo} order={order}
+        onUpdate={(updated) => setOrders((list) => list.map((entry) => entry.orderNo === updated.orderNo ? updated : entry))} />)}
+    </section>
+  );
+}

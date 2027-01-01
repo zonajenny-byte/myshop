@@ -20,6 +20,8 @@ export default function ProductDetail() {
   }
 
   const inCart = has(p.id);
+  const originalPrice = Number(p.originalPrice ?? p.compareAtPrice ?? p.listPrice);
+  const hasSalePrice = Number.isFinite(originalPrice) && originalPrice > Number(p.price);
   const soldOut = p.stock === 0;
   // 主圖排第一張，後面接後台加的輪播圖——只有主圖時輪播會自動退化成單張顯示
   const images = [p.image, ...(p.gallery || [])].filter(Boolean);
@@ -57,7 +59,10 @@ export default function ProductDetail() {
                 })}
               </div>
             )}
-            <div className="price" style={{ marginTop: 18 }}>{money(p.price)}</div>
+            <div className="detail-prices" style={{ marginTop: 18 }}>
+              {hasSalePrice && <del className="detail-original">{money(originalPrice)}</del>}
+              <div className={"price" + (hasSalePrice ? " sale-price" : "")}>{money(p.price)}</div>
+            </div>
             <button className="btn" onClick={() => toggle(p.id)} disabled={soldOut}>
               {soldOut ? "已售完" : inCart ? "✓ 已加入購物袋" : "加入購物袋"}
             </button>

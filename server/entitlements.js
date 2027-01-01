@@ -4,7 +4,7 @@
  * （另一組還沒接的端點，見根目錄 README）會讀寫這裡。
  */
 import fs from "node:fs";
-import { dataFile } from "./lib/dataDir.js";
+import { dataFile, writeJson } from "./lib/dataDir.js";
 
 const FILE = dataFile("entitlements.json");
 
@@ -16,7 +16,8 @@ function load() {
   catch { return {}; }
 }
 function save(map) {
-  fs.writeFileSync(FILE, JSON.stringify(map, null, 2), "utf8");
+  writeJson(FILE, map);
+  byEmail = map;
 }
 
 let byEmail = load();
@@ -36,23 +37,21 @@ export function grant(email, skillIds) {
     skill_ids: [...cur.skill_ids, ...newOnes],
     credits: cur.credits + newOnes.length * CREDITS_PER_SKILL,
   };
-  byEmail[email] = next;
-  save(byEmail);
+  save({ ...byEmail, [email]: next });
   return next;
 }
 
 export function spend(email, amount = 1) {
   const cur = byEmail[email];
   if (!cur || cur.credits < amount) return null;
-  cur.credits -= amount;
-  save(byEmail);
-  return cur;
+  const next = { ...cur, credits: cur.credits - amount };
+  save({ ...byEmail, [email]: next });
+  return next;
 }
 
 export function topUp(email, amount) {
   const cur = byEmail[email] || { skill_ids: [], credits: 0 };
-  cur.credits += amount;
-  byEmail[email] = cur;
-  save(byEmail);
-  return cur;
+  const next = { ...cur, credits: cur.credits + amount };
+  save({ ...byEmail, [email]: next });
+  return next;
 }

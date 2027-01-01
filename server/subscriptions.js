@@ -7,7 +7,7 @@
  * 定期定額 API（欄位跟簽章方式都不一樣），現在還沒做這塊。
  */
 import fs from "node:fs";
-import { dataFile } from "./lib/dataDir.js";
+import { dataFile, writeJson } from "./lib/dataDir.js";
 
 const FILE = dataFile("subscriptions.json");
 
@@ -17,7 +17,8 @@ function load() {
   catch { return {}; }
 }
 function save(map) {
-  fs.writeFileSync(FILE, JSON.stringify(map, null, 2), "utf8");
+  writeJson(FILE, map);
+  subs = map;
 }
 
 let subs = load();
@@ -38,28 +39,30 @@ export function get(email, skillId) {
  * 訂閱或續訂。還在有效期內續訂的話從原本的到期日往後延，
  * 已經過期或第一次訂閱則從現在起算，避免續訂把還沒用完的天數蓋掉。
  */
-export function subscribe(email, skillId, months = 1) {
+export function subscribe(email, skillId, months = 1, orderNo) {
   const now = new Date();
   const k = key(email, skillId);
   const existing = subs[k];
+  const appliedOrders = existing?.appliedOrders || [];
+  if (orderNo && appliedOrders.includes(orderNo)) return existing;
   const base = existing && new Date(existing.periodEnd) > now ? new Date(existing.periodEnd) : now;
   const periodEnd = new Date(base);
   periodEnd.setMonth(periodEnd.getMonth() + months);
 
-  subs[k] = {
+  const next = {
     email, skillId, status: "active",
     periodEnd: periodEnd.toISOString(),
     updatedAt: now.toISOString(),
+    appliedOrders: orderNo ? [...appliedOrders, orderNo] : appliedOrders,
   };
-  save(subs);
-  return subs[k];
+  save({ ...subs, [k]: next });
+  return next;
 }
 
 export function cancel(email, skillId) {
   const k = key(email, skillId);
   if (subs[k]) {
-    subs[k].status = "cancelled";
-    save(subs);
+    save({ ...subs, [k]: { ...subs[k], status: "cancelled" } });
   }
   return subs[k] || null;
 }

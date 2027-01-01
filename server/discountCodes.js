@@ -7,7 +7,7 @@
  */
 import fs from "node:fs";
 import crypto from "node:crypto";
-import { dataFile } from "./lib/dataDir.js";
+import { dataFile, writeJson } from "./lib/dataDir.js";
 
 const FILE = dataFile("discountCodes.json");
 
@@ -19,7 +19,8 @@ function load() {
   catch { return []; }
 }
 function save(list) {
-  fs.writeFileSync(FILE, JSON.stringify(list, null, 2), "utf8");
+  writeJson(FILE, list);
+  codes = list;
 }
 
 let codes = load();
@@ -44,8 +45,7 @@ export function generate() {
     usedAt: null,
     createdAt: new Date().toISOString(),
   };
-  codes = [...codes, item];
-  save(codes);
+  save([...codes, item]);
   return item;
 }
 
@@ -59,14 +59,19 @@ export function isValid(code) {
 }
 
 /** 標記用掉。只有付款真的成功才會呼叫這個，結帳當下不會。 */
-export function redeem(code, email) {
+export function redeem(code, email, orderNo) {
   const idx = codes.findIndex((c) => c.code === code);
   if (idx === -1) return { error: "折扣碼不存在" };
-  if (codes[idx].used) return { error: "折扣碼已經用過了" };
+  if (codes[idx].used) {
+    return orderNo && codes[idx].usedOrderNo === orderNo
+      ? { item: codes[idx] }
+      : { error: "折扣碼已經用過了" };
+  }
 
-  codes[idx] = { ...codes[idx], used: true, usedBy: email || null, usedAt: new Date().toISOString() };
-  save(codes);
-  return { item: codes[idx] };
+  const next = codes.slice();
+  next[idx] = { ...codes[idx], used: true, usedBy: email || null, usedAt: new Date().toISOString(), usedOrderNo: orderNo };
+  save(next);
+  return { item: next[idx] };
 }
 
 export function list() {
@@ -76,8 +81,8 @@ export function list() {
 /** 後台想收回一組還沒用掉的碼（例如手滑多產生了一組） */
 export function revoke(code) {
   const before = codes.length;
-  codes = codes.filter((c) => c.code !== code);
-  if (codes.length === before) return { error: "找不到這組折扣碼" };
-  save(codes);
+  const next = codes.filter((c) => c.code !== code);
+  if (next.length === before) return { error: "找不到這組折扣碼" };
+  save(next);
   return { ok: true };
 }

@@ -34,3 +34,9 @@ fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 export function dataFile(filename) {
   return path.join(DATA_DIR, filename);
 }
+
+export function writeJson(file, data) {
+  const temporary = file + ".tmp";
+  fs.writeFileSync(temporary, JSON.stringify(data, null, 2), { encoding: "utf8", mode: 0o600 });
+  fs.renameSync(temporary, file);
+}

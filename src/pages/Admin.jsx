@@ -1,14 +1,13 @@
 import { useState, useEffect } from "react";
 import { adminLogin, adminSignOut, isAdminSignedIn } from "../lib/adminApi";
 import { usePhysicalProducts, adminCreate, adminUpdate, adminRemove, adminAddGalleryImage, adminRemoveGalleryImage, resetDemoData, resolveImageUrl } from "../lib/products";
-import { adminGenerate, adminList, adminRevoke } from "../lib/discountCodes";
 import { fetchAnnouncement, adminUpdateAnnouncement } from "../lib/announcement";
 import { fetchSocialLinks, adminUpdateSocialLinks } from "../lib/socialLinks";
 import { adminListArticles, adminGetArticle, adminCreateArticle, adminUpdateArticle, adminRemoveArticle } from "../lib/articles";
-import { useSkills, adminUpdateSkill, adminResetSkill, adminAddGallerySkill, adminRemoveGallerySkill } from "../lib/skillOverrides";
 import { DEMO, imageToBase64 } from "../lib/api";
 import { money } from "../lib/cart";
 import { CATEGORIES, DEFAULT_CATEGORY, CHAKRAS } from "../data/catalog";
+import AdminOrders from "../components/AdminOrders";
 
 const EMPTY = { id: "", name: "", en: "", price: "", stock: "", blurb: "", emoji: "✦", tint: "#F3EDF9",
   image: null, image2: null, category: DEFAULT_CATEGORY, soldOut: false, chakras: [], spec: [["", ""], ["", ""], ["", ""]] };
@@ -22,36 +21,6 @@ export default function Admin() {
   const products = usePhysicalProducts();
   const [editing, setEditing] = useState(null); // null | "new" | product id
   const [form, setForm] = useState(EMPTY);
-
-  const [codes, setCodes] = useState([]);
-  const [codesBusy, setCodesBusy] = useState(false);
-
-  useEffect(() => {
-    if (signedIn) adminList().then(setCodes).catch(() => {});
-  }, [signedIn]);
-
-  async function generateCode() {
-    setCodesBusy(true);
-    try {
-      await adminGenerate();
-      setCodes(await adminList());
-    } catch (e) {
-      setErr(e.message);
-    }
-    setCodesBusy(false);
-  }
-
-  async function revokeCode(code) {
-    if (!confirm(`確定要收回折扣碼 ${code} 嗎？`)) return;
-    setCodesBusy(true);
-    try {
-      await adminRevoke(code);
-      setCodes(await adminList());
-    } catch (e) {
-      setErr(e.message);
-    }
-    setCodesBusy(false);
-  }
 
   const [ann, setAnn] = useState(null);
   const [annBusy, setAnnBusy] = useState(false);
@@ -141,75 +110,6 @@ export default function Admin() {
       setArtEditing(null);
     } catch (e) { setArtMsg({ t: "err", m: e.message }); }
     setArtBusy(false);
-  }
-
-  const skills = useSkills();
-  const [skillEditing, setSkillEditing] = useState(null);
-  const [skillForm, setSkillForm] = useState(null);
-  const [skillBusy, setSkillBusy] = useState(false);
-  const [skillMsg, setSkillMsg] = useState(null);
-
-  function startEditSkill(sk) {
-    setSkillForm({
-      name: sk.name, en: sk.en || "", price: sk.price,
-      blurb: sk.blurb || "", feat: [...(sk.feat || []), "", "", ""].slice(0, 3),
-      limit: sk.limit || "", emoji: sk.emoji || "✦", tint: sk.tint || "#F3EDF9",
-      image: sk.image || null, image2: sk.image2 || null, moodImage: sk.moodImage || null,
-    });
-    setSkillEditing(sk.id);
-    setSkillMsg(null);
-  }
-
-  async function onSkillPhoto(e, field) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const b64 = await imageToBase64(file, field === "moodImage" ? 1400 : 1200);
-      setSkillForm((f) => ({ ...f, [field]: "data:image/jpeg;base64," + b64 }));
-    } catch { setSkillMsg({ t: "err", m: "這張圖片讀不了，換一張試試。" }); }
-  }
-
-  async function saveSkill() {
-    setSkillBusy(true);
-    setSkillMsg(null);
-    try {
-      await adminUpdateSkill(skillEditing, skillForm);
-      setSkillEditing(null);
-    } catch (e) { setSkillMsg({ t: "err", m: e.message }); }
-    setSkillBusy(false);
-  }
-
-  async function resetSkill(id) {
-    if (!confirm("確定要還原成原本的內容嗎？你改過的文字跟圖片會被清掉。")) return;
-    setSkillBusy(true);
-    try {
-      await adminResetSkill(id);
-      setSkillEditing(null);
-    } catch (e) { setSkillMsg({ t: "err", m: e.message }); }
-    setSkillBusy(false);
-  }
-
-  async function onSkillGalleryAdd(e) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setSkillBusy(true);
-    try {
-      const b64 = await imageToBase64(file, 1200);
-      await adminAddGallerySkill(skillEditing, "data:image/jpeg;base64," + b64);
-    } catch (err) {
-      setSkillMsg({ t: "err", m: err.message || "這張圖片讀不了，換一張試試。" });
-    }
-    setSkillBusy(false);
-  }
-
-  async function onSkillGalleryRemove(index) {
-    setSkillBusy(true);
-    try {
-      await adminRemoveGallerySkill(skillEditing, index);
-    } catch (err) {
-      setSkillMsg({ t: "err", m: err.message });
-    }
-    setSkillBusy(false);
   }
 
   async function delArticle(id) {
@@ -329,7 +229,7 @@ export default function Admin() {
       <section>
         <div className="hero">
           <div className="tag">後台</div>
-          <h1>上架新商品<em>水晶與能量選物專用，AI 工具的商品清單不在這裡改</em></h1>
+          <h1>上架新商品<em>水晶與能量選物</em></h1>
         </div>
         <div className="card" style={{ maxWidth: 420 }}>
           <div className="flabel">後台密碼</div>
@@ -356,6 +256,7 @@ export default function Admin() {
         <h1>商品管理<em>加、改、下架，客人立刻看得到</em></h1>
         <div style={{ display: "flex", gap: 10, marginTop: 18, flexWrap: "wrap" }}>
           <button className="credit" onClick={signOut}>登出</button>
+          {!DEMO && <a className="credit" href="#admin-orders">訂單管理</a>}
           {DEMO && <button className="credit" onClick={resetDemoData}>還原範例資料</button>}
         </div>
       </div>
@@ -370,6 +271,8 @@ export default function Admin() {
           </p>
         </div>
       )}
+
+      {!DEMO && <AdminOrders />}
 
       {editing ? (
         <div className="card">
@@ -524,7 +427,7 @@ export default function Admin() {
         <button className="btn" onClick={startNew} style={{ marginBottom: 20 }}>+ 新增商品</button>
       )}
 
-      {!editing && !artEditing && !skillEditing && (
+      {!editing && !artEditing && (
         <div className="grid">
           {products.map((p) => (
             <div className="card" key={p.id}>
@@ -611,7 +514,7 @@ export default function Admin() {
         </div>
       )}
 
-      {!editing && !artEditing && !skillEditing && (
+      {!editing && !artEditing && (
         <div style={{ marginTop: 36 }}>
           <h2 style={{ fontSize: 22, marginBottom: 4 }}>文章</h2>
           <p className="sub">草稿只有你看得到，發布後才會出現在網站的文章頁。</p>
@@ -649,149 +552,7 @@ export default function Admin() {
         </div>
       )}
 
-      {!editing && !artEditing && skillEditing && (
-        <div style={{ marginTop: 36 }}>
-          <h2 style={{ fontSize: 22, marginBottom: 4 }}>編輯 AI 工具</h2>
-          <p className="sub">改的是展示內容，工具本身的判讀邏輯不受影響。</p>
-          <div className="card">
-            <div className="flabel">名稱</div>
-            <input className="field" value={skillForm.name}
-              onChange={(e) => setSkillForm({ ...skillForm, name: e.target.value })} />
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-              <div>
-                <div className="flabel">英文名</div>
-                <input className="field" value={skillForm.en}
-                  onChange={(e) => setSkillForm({ ...skillForm, en: e.target.value })} />
-              </div>
-              <div>
-                <div className="flabel">價格</div>
-                <input className="field" type="number" value={skillForm.price}
-                  onChange={(e) => setSkillForm({ ...skillForm, price: e.target.value })} />
-              </div>
-            </div>
-
-            <div className="flabel">一句話介紹</div>
-            <textarea className="field" value={skillForm.blurb}
-              onChange={(e) => setSkillForm({ ...skillForm, blurb: e.target.value })} />
-
-            <div className="flabel">功能重點（最多三點，留空的不會顯示）</div>
-            {skillForm.feat.map((f, i) => (
-              <input key={i} className="field" value={f} placeholder={`第 ${i + 1} 點`}
-                onChange={(e) => {
-                  const feat = [...skillForm.feat];
-                  feat[i] = e.target.value;
-                  setSkillForm({ ...skillForm, feat });
-                }} />
-            ))}
-
-            <div className="flabel">使用限制（安全界線，建議保留）</div>
-            <textarea className="field" value={skillForm.limit}
-              onChange={(e) => setSkillForm({ ...skillForm, limit: e.target.value })} />
-
-            <div className="flabel">主圖（選填，顯示在商品卡片上，沒有的話會用 emoji 圓標代替）</div>
-            {skillForm.image ? (
-              <div style={{ position: "relative", marginBottom: 12 }}>
-                <img src={resolveImageUrl(skillForm.image)} alt="主圖預覽"
-                  style={{ width: "100%", aspectRatio: "4/3", objectFit: "cover", borderRadius: 16 }} />
-                <button className="add danger" onClick={() => setSkillForm({ ...skillForm, image: null })}
-                  style={{ position: "absolute", top: 10, right: 10, padding: "8px 16px", fontSize: 13 }}>
-                  移除
-                </button>
-              </div>
-            ) : (
-              <label className="drop" style={{ marginBottom: 12, padding: "24px 20px" }}>
-                <div className="ic">📷</div>
-                <div className="t">點這裡選一張照片</div>
-                <div className="s">會自動壓縮，手機拍的照片也能直接用</div>
-                <input type="file" accept="image/*" onChange={(e) => onSkillPhoto(e, "image")} style={{ display: "none" }} />
-              </label>
-            )}
-
-            <div className="flabel">第二張圖（選填，客人滑鼠移到卡片上會換成這張）</div>
-            {skillForm.image2 ? (
-              <div style={{ position: "relative", marginBottom: 12 }}>
-                <img src={resolveImageUrl(skillForm.image2)} alt="第二張圖預覽"
-                  style={{ width: "100%", aspectRatio: "4/3", objectFit: "cover", borderRadius: 16 }} />
-                <button className="add danger" onClick={() => setSkillForm({ ...skillForm, image2: null })}
-                  style={{ position: "absolute", top: 10, right: 10, padding: "8px 16px", fontSize: 13 }}>
-                  移除
-                </button>
-              </div>
-            ) : (
-              <label className="drop" style={{ marginBottom: 12, padding: "24px 20px" }}>
-                <div className="ic">🔄</div>
-                <div className="t">點這裡選第二張照片</div>
-                <div className="s">沒有也沒關係，就不會有換圖效果</div>
-                <input type="file" accept="image/*" onChange={(e) => onSkillPhoto(e, "image2")} style={{ display: "none" }} />
-              </label>
-            )}
-
-            <div className="flabel">氛圍圖（選填，顯示在商品頁最上面）</div>
-            {skillForm.moodImage ? (
-              <div style={{ position: "relative", marginBottom: 12 }}>
-                <img src={resolveImageUrl(skillForm.moodImage)} alt="氛圍圖預覽"
-                  style={{ width: "100%", aspectRatio: "16/9", objectFit: "cover", borderRadius: 14 }} />
-                <button className="add danger" onClick={() => setSkillForm({ ...skillForm, moodImage: null })}
-                  style={{ position: "absolute", top: 10, right: 10, padding: "6px 14px", fontSize: 12 }}>
-                  移除
-                </button>
-              </div>
-            ) : (
-              <label className="drop" style={{ marginBottom: 12, padding: "20px" }}>
-                <div className="ic">🖼</div>
-                <div className="t">點這裡選氛圍圖</div>
-                <input type="file" accept="image/*" onChange={(e) => onSkillPhoto(e, "moodImage")} style={{ display: "none" }} />
-              </label>
-            )}
-
-            <div className="flabel">輪播圖（選填，商品詳細頁會用主圖+這幾張輪播展示）</div>
-            <div className="gallery-editor">
-              {(skills.find((s) => s.id === skillEditing)?.gallery || []).map((img, i) => (
-                <div key={img} className="gallery-thumb">
-                  <img src={resolveImageUrl(img)} alt="" />
-                  <button className="add danger" onClick={() => onSkillGalleryRemove(i)} disabled={skillBusy}>✕</button>
-                </div>
-              ))}
-              <label className="gallery-add">
-                {skillBusy ? "處理中" : "+ 新增"}
-                <input type="file" accept="image/*" onChange={onSkillGalleryAdd} style={{ display: "none" }} disabled={skillBusy} />
-              </label>
-            </div>
-
-            <button className="btn" onClick={saveSkill} disabled={skillBusy}>
-              {skillBusy ? "儲存中⋯⋯" : "儲存"}
-            </button>
-            <button className="btn soft" onClick={() => setSkillEditing(null)}>取消</button>
-            <button className="btn soft" onClick={() => resetSkill(skillEditing)} disabled={skillBusy}>
-              還原成原本的內容
-            </button>
-            {skillMsg && <p className={"msg " + skillMsg.t}>{skillMsg.m}</p>}
-          </div>
-        </div>
-      )}
-
-      {!editing && !artEditing && !skillEditing && (
-        <div style={{ marginTop: 36 }}>
-          <h2 style={{ fontSize: 22, marginBottom: 4 }}>AI 工具</h2>
-          <p className="sub">可以改名稱、介紹、價格、展示圖，跟水晶商品一樣。工具本身的判讀邏輯寫在程式裡，不會被這裡改到。</p>
-          <div className="card">
-            {skills.map((sk) => (
-              <div className="item" key={sk.id}>
-                <div className="n" style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <span>{sk.emoji} {sk.name}</span>
-                  <span style={{ fontFamily: "var(--sans)", fontWeight: 700 }}>{money(sk.price)}</span>
-                  <button className="add soft" style={{ marginLeft: "auto", padding: "5px 14px", fontSize: 12 }}
-                    onClick={() => startEditSkill(sk)}>編輯</button>
-                </div>
-                <div className="y">{sk.blurb}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {!editing && !artEditing && !skillEditing && ann && (
+      {!editing && !artEditing && ann && (
         <div style={{ marginTop: 36 }}>
           <h2 style={{ fontSize: 22, marginBottom: 4 }}>首頁公告彈窗</h2>
           <p className="sub">訪客第一次進首頁時會跳出來，關掉之後同一次瀏覽不會再跳。</p>
@@ -809,7 +570,7 @@ export default function Admin() {
 
             <div className="flabel">標題</div>
             <input className="field" value={ann.heading || ""}
-              onChange={(e) => setAnn({ ...ann, heading: e.target.value })} placeholder="自媒體爆款短片生成器" />
+              onChange={(e) => setAnn({ ...ann, heading: e.target.value })} placeholder="水晶新品上市" />
 
             <div className="flabel">內文</div>
             <textarea className="field" value={ann.body || ""}
@@ -826,7 +587,7 @@ export default function Admin() {
                 <div className="flabel">按鈕連結</div>
                 <input className="field" value={ann.ctaLink || ""}
                   onChange={(e) => setAnn({ ...ann, ctaLink: e.target.value })}
-                  placeholder="/skill/viral-video-script" />
+                  placeholder="/shop" />
               </div>
             </div>
 
@@ -838,7 +599,7 @@ export default function Admin() {
         </div>
       )}
 
-      {!editing && !artEditing && !skillEditing && social && (
+      {!editing && !artEditing && social && (
         <div style={{ marginTop: 36 }}>
           <h2 style={{ fontSize: 22, marginBottom: 4 }}>外部連結</h2>
           <p className="sub">留空的連結，網站上對應的按鈕就不會顯示。</p>
@@ -867,45 +628,6 @@ export default function Admin() {
         </div>
       )}
 
-      {!editing && !artEditing && !skillEditing && (
-        <div style={{ marginTop: 36 }}>
-          <h2 style={{ fontSize: 22, marginBottom: 4 }}>折扣碼產生器</h2>
-          <p className="sub">每組碼打七折，只限數位工具（不含實體商品與訂閱），用過一次就失效。</p>
-
-          <button className="btn" onClick={generateCode} disabled={codesBusy} style={{ marginBottom: 16 }}>
-            {codesBusy ? "處理中⋯⋯" : "+ 產生新折扣碼"}
-          </button>
-
-          {codes.length === 0 ? (
-            <p className="msg">還沒有產生過折扣碼。</p>
-          ) : (
-            <div className="card">
-              {[...codes].reverse().map((c) => (
-                <div className="item" key={c.code}>
-                  <div className="n" style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <span style={{ fontFamily: "var(--mono)", letterSpacing: "0.05em" }}>{c.code}</span>
-                    <span style={{
-                      fontSize: 11, padding: "2px 10px", borderRadius: 10,
-                      background: c.used ? "var(--blush)" : "var(--mint-l)",
-                      color: c.used ? "var(--rose-d)" : "var(--mint-d)",
-                    }}>
-                      {c.used ? "已使用" : "未使用"}
-                    </span>
-                    {!c.used && (
-                      <button className="add danger" style={{ marginLeft: "auto", padding: "5px 14px", fontSize: 12 }}
-                        onClick={() => revokeCode(c.code)}>收回</button>
-                    )}
-                  </div>
-                  <div className="y">
-                    折扣 {c.discountPercent}%
-                    {c.used ? `　·　${c.usedBy || "—"} 使用於 ${new Date(c.usedAt).toLocaleString("zh-TW")}` : ""}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
     </section>
   );
 }

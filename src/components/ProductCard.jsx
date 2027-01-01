@@ -14,10 +14,12 @@ export default function ProductCard({ p }) {
   const { has, toggle } = useCart();
   const inCart = has(p.id);
   // 手動標售完（後台開關）或庫存 0（自動判斷），兩種情況都算售完
-  const soldOut = p.kind === "physical" && (p.soldOut === true || p.stock === 0);
+  const soldOut = p.soldOut === true || p.stock === 0;
   const photo = resolveImageUrl(p.image);
   const photo2 = resolveImageUrl(p.image2);
-  const href = p.kind === "physical" ? `/product/${p.id}` : `/skill/${p.toolKey}`;
+  const originalPrice = Number(p.originalPrice ?? p.compareAtPrice ?? p.listPrice);
+  const hasSalePrice = Number.isFinite(originalPrice) && originalPrice > Number(p.price);
+  const href = `/product/${p.id}`;
 
   function onAdd(e) {
     e.preventDefault();
@@ -48,11 +50,11 @@ export default function ProductCard({ p }) {
       <div className="pcard-body">
         <div className="pcard-text">
           <h3 className="pcard-name">{p.name}</h3>
-          <div className="pcard-price">
-            NT.{Math.round(p.price).toLocaleString("en-US")}
-            {p.subscription && (
-              <span className="pcard-sub">或 NT.{p.subscription.price}/{p.subscription.periodLabel}</span>
-            )}
+          <div className="pcard-prices">
+            {hasSalePrice && <del className="pcard-original">NT.{Math.round(originalPrice).toLocaleString("en-US")}</del>}
+            <span className={"pcard-price" + (hasSalePrice ? " sale-price" : "")}>
+              NT.{Math.round(p.price).toLocaleString("en-US")}
+            </span>
           </div>
         </div>
 
