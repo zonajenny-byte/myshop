@@ -48,10 +48,14 @@ export function get(orderNo) {
   return orders.find((o) => o.orderNo === orderNo);
 }
 
-export function markPaid(orderNo, tradeNo) {
+export function markPaid(orderNo, tradeNo, { stockIssue = null, stockDeducted = false } = {}) {
   const idx = orders.findIndex((o) => o.orderNo === orderNo);
   if (idx === -1) return null;
-  const updated = { ...orders[idx], status: "paid", paidAt: new Date().toISOString(), tradeNo };
+  const updated = {
+    ...orders[idx], status: "paid", paidAt: new Date().toISOString(), tradeNo,
+    stockDeductedAt: stockDeducted && !stockIssue ? new Date().toISOString() : null,
+    stockIssue,
+  };
   delete updated.failReason;
   return replace(idx, updated);
 }

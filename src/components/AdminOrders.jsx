@@ -37,9 +37,10 @@ function OrderDetails({ order, onUpdate }) {
       <p>{order.buyer?.name} · {order.buyer?.email}</p>
       <p>下單時間 {date.format(new Date(order.createdAt))}</p>
       {order.tradeNo && <p>{providerName}交易序號 {order.tradeNo}</p>}
+      {order.stockIssue && <p className="msg err" role="alert">付款已成功，但庫存需要人工核對：{order.stockIssue}</p>}
       <ul>
         {(order.itemDetails || (order.items || []).map((id) => ({ id, name: id }))).map((item, index) => (
-          <li key={`${item.id}-${index}`}>{item.name}</li>
+          <li key={`${item.id}-${index}`}>{item.name}{item.quantity > 1 ? ` × ${item.quantity}` : ""}</li>
         ))}
       </ul>
       <p>運費 {money(order.shipping || 0)}</p>

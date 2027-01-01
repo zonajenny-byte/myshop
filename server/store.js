@@ -141,6 +141,40 @@ export function get(id) {
   return products.find((p) => p.id === id);
 }
 
+/** Decrease inventory once a paid order has been verified by its gateway callback. */
+export function decrementStock(itemDetails = []) {
+  const quantities = new Map();
+  for (const item of itemDetails) {
+    if (item?.kind !== "physical") continue;
+    const id = typeof item.id === "string" ? item.id : "";
+    const quantity = item.quantity === undefined ? 1 : Number(item.quantity);
+    if (!id || !Number.isSafeInteger(quantity) || quantity < 1) {
+      return { ok: false, message: "訂單商品數量格式錯誤，請人工核對庫存。" };
+    }
+    quantities.set(id, (quantities.get(id) || 0) + quantity);
+  }
+
+  const shortages = [...quantities].flatMap(([id, quantity]) => {
+    const product = products.find((entry) => entry.id === id);
+    if (!product) return [`商品 ${id} 已不存在`];
+    const stock = Number(product.stock);
+    if (!Number.isSafeInteger(stock) || stock < quantity) {
+      return [`${product.name} 庫存不足或數值無效（剩 ${product.stock}，本單 ${quantity}）`];
+    }
+    return [];
+  });
+  if (shortages.length) return { ok: false, message: shortages.join("；") };
+
+  if (!quantities.size) return { ok: true, deducted: false };
+  const next = products.map((product) => {
+    const quantity = quantities.get(product.id) || 0;
+    return quantity ? { ...product, stock: product.stock - quantity } : product;
+  });
+  save(next);
+  products = next;
+  return { ok: true, deducted: true };
+}
+
 function slugId(name) {
   // 純靠 Date.now() 在同一毫秒內連續呼叫會撞號（曾經在測試裡實際踩到），
   // 補一段隨機碼確保不會撞，跟圖片檔名的防撞邏輯是同一個道理

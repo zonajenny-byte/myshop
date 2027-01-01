@@ -69,7 +69,12 @@ export function usePhysicalProducts() {
   useEffect(() => {
     listeners.add(setList);
     fetchPhysical().then(setList);
-    return () => listeners.delete(setList);
+    const refreshOnFocus = () => { refresh().catch(() => {}); };
+    window.addEventListener("focus", refreshOnFocus);
+    return () => {
+      listeners.delete(setList);
+      window.removeEventListener("focus", refreshOnFocus);
+    };
   }, []);
   return list;
 }

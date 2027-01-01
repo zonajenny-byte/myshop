@@ -83,6 +83,20 @@ function sendPaidOrderNotices(order) {
   email.send({ to: order.buyer.email, ...receipt, idempotencyKey: `order-confirmation/${order.orderNo}` });
 }
 
+function recordPaidOrder(order, tradeNo) {
+  let stockIssue = null;
+  let stockDeducted = false;
+  try {
+    const result = store.decrementStock(order.itemDetails);
+    if (result.ok) stockDeducted = result.deducted;
+    else stockIssue = result.message;
+  } catch (error) {
+    stockIssue = `庫存更新失敗：${error.message}`;
+  }
+  if (stockIssue) console.error("付款成功但庫存需要人工核對", order.orderNo, stockIssue);
+  return orders.markPaid(order.orderNo, tradeNo, { stockIssue, stockDeducted });
+}
+
 /* ---------- 公開：給商店頁面讀 ---------- */
 
 app.get("/api/products", (req, res) => {
@@ -351,7 +365,7 @@ app.post("/api/ecpay/notify", (req, res) => {
       const redemption = discountCodes.redeem(order.discountCode, emailAddress, orderNo);
       if (redemption.error) console.warn("ecpay notify：折扣碼需要人工核對", orderNo, redemption.error);
     }
-    orders.markPaid(orderNo, data.TradeNo);
+    recordPaidOrder(order, data.TradeNo);
   } catch (error) {
     console.error("ecpay notify：訂單處理未完成", orderNo, error.message);
     return res.status(200).send("0|FAIL");
@@ -426,7 +440,7 @@ app.post("/api/newebpay/notify", (req, res) => {
       const redemption = discountCodes.redeem(order.discountCode, emailAddress, order.orderNo);
       if (redemption.error) console.warn("newebpay notify：折扣碼需要人工核對", order.orderNo, redemption.error);
     }
-    orders.markPaid(order.orderNo, data.TradeNo);
+    recordPaidOrder(order, data.TradeNo);
   } catch (error) {
     console.error("newebpay notify：訂單處理未完成", order.orderNo, error.message);
     return res.sendStatus(500);
