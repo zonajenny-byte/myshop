@@ -246,6 +246,9 @@ app.post("/api/checkout", (req, res) => {
   const order = orders.create({ ...checkout, sandbox, paymentProvider: provider });
 
   try {
+    const newebpayReturnUrl = new URL("/api/newebpay/return", BACKEND_URL);
+    newebpayReturnUrl.searchParams.set("order", order.orderNo);
+    newebpayReturnUrl.searchParams.set("receipt", order.receiptToken);
     const payment = provider === "newebpay"
       ? newebpay.buildPaymentForm({
         merchantOrderNo: order.orderNo,
@@ -253,7 +256,7 @@ app.post("/api/checkout", (req, res) => {
         itemDesc: order.itemDetails.map((item) => item.name).join(", "),
         email: order.buyer.email,
         notifyUrl: `${BACKEND_URL}/api/newebpay/notify`,
-        returnUrl: `${BACKEND_URL}/api/newebpay/return`,
+        returnUrl: newebpayReturnUrl.href,
         clientBackUrl: `${FRONTEND_URL}/checkout/result?order=${encodeURIComponent(order.orderNo)}&receipt=${encodeURIComponent(order.receiptToken)}`,
       })
       : ecpay.buildPaymentForm({
@@ -436,6 +439,16 @@ app.post("/api/newebpay/notify", (req, res) => {
 /** 藍新付款完成後的瀏覽器導回，只交付訂單查詢憑證，不代替背景通知判斷付款。 */
 app.post("/api/newebpay/return", (req, res) => {
   const resultUrl = new URL("/checkout/result", FRONTEND_URL);
+  // Keep the order receipt from the ReturnURL itself so the browser can still
+  // poll the trusted order status if the gateway's browser callback is missing
+  // or cannot be parsed. The receipt token is checked against the saved order.
+  const returnOrderNo = typeof req.query?.order === "string" ? req.query.order : "";
+  const returnReceipt = typeof req.query?.receipt === "string" ? req.query.receipt : "";
+  const returnOrder = orders.get(returnOrderNo);
+  if (returnOrder?.paymentProvider === "newebpay" && returnOrder.receiptToken === returnReceipt) {
+    resultUrl.searchParams.set("order", returnOrder.orderNo);
+    resultUrl.searchParams.set("receipt", returnOrder.receiptToken);
+  }
   try {
     const callback = newebpay.parseCallback(req.body);
     if (callback.valid) {
